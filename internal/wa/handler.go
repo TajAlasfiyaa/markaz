@@ -6,23 +6,32 @@ import (
 	"log/slog"
 	"time"
 
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 // Inbound is an incoming message, already filtered and de-duplicated.
 type Inbound struct {
-	TenantID  int64
-	DeviceID  int64
-	MessageID string
-	Chat      string // JID of the chat to answer in
-	Sender    string // JID of the person who wrote
-	PushName  string
-	IsGroup   bool
-	Text      string
+	TenantID   int64
+	DeviceID   int64
+	DeviceRole string
+	MessageID  string
+	Chat       string // JID of the chat to answer in
+	Sender     string // JID of the person who wrote
+	// Phone is the sender's number in international form without "+", or
+	// empty when WhatsApp only gave a privacy id (LID) for them.
+	Phone    string
+	PushName string
+	IsGroup  bool
+	Text     string
 	// Media is "image", "document", "audio", "video" or "" for plain text.
 	Media     string
+	Mimetype  string
 	Timestamp time.Time
+
+	media whatsmeow.DownloadableMessage
 }
 
 // Handler receives what the WhatsApp side sees. The bot logic implements it.
@@ -48,14 +57,16 @@ func (h LogHandler) HandleStaffReply(_ context.Context, tenantID, deviceID int64
 func inboundFrom(d Device, e *events.Message) Inbound {
 	msg := e.Message
 	in := Inbound{
-		TenantID:  d.TenantID,
-		DeviceID:  d.ID,
-		MessageID: e.Info.ID,
-		Chat:      e.Info.Chat.String(),
-		Sender:    e.Info.Sender.String(),
-		PushName:  e.Info.PushName,
-		IsGroup:   e.Info.IsGroup,
-		Timestamp: e.Info.Timestamp,
+		TenantID:   d.TenantID,
+		DeviceID:   d.ID,
+		DeviceRole: d.Role,
+		MessageID:  e.Info.ID,
+		Chat:       e.Info.Chat.String(),
+		Sender:     e.Info.Sender.String(),
+		Phone:      phoneOf(e.Info.Sender, e.Info.SenderAlt),
+		PushName:   e.Info.PushName,
+		IsGroup:    e.Info.IsGroup,
+		Timestamp:  e.Info.Timestamp,
 	}
 	switch {
 	case msg.GetConversation() != "":
@@ -63,15 +74,27 @@ func inboundFrom(d Device, e *events.Message) Inbound {
 	case msg.GetExtendedTextMessage() != nil:
 		in.Text = msg.GetExtendedTextMessage().GetText()
 	case msg.GetImageMessage() != nil:
-		in.Media, in.Text = "image", msg.GetImageMessage().GetCaption()
+		m := msg.GetImageMessage()
+		in.Media, in.Text, in.Mimetype, in.media = "image", m.GetCaption(), m.GetMimetype(), m
 	case msg.GetDocumentMessage() != nil:
-		in.Media, in.Text = "document", msg.GetDocumentMessage().GetCaption()
+		m := msg.GetDocumentMessage()
+		in.Media, in.Text, in.Mimetype, in.media = "document", m.GetCaption(), m.GetMimetype(), m
 	case msg.GetVideoMessage() != nil:
 		in.Media, in.Text = "video", msg.GetVideoMessage().GetCaption()
 	case msg.GetAudioMessage() != nil:
 		in.Media = "audio"
 	}
 	return in
+}
+
+// phoneOf returns the number behind whichever address is a phone JID.
+func phoneOf(jids ...types.JID) string {
+	for _, j := range jids {
+		if j.Server == types.DefaultUserServer {
+			return j.User
+		}
+	}
+	return ""
 }
 
 // waLogger adapts slog to whatsmeow's logger interface.

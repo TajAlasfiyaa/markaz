@@ -10,7 +10,7 @@ const nav: { label: string; to?: string }[] = [
   { label: 'الدورات', to: '/courses' },
   { label: 'المسجلون' },
   { label: 'المحادثات' },
-  { label: 'إعداد البوت' },
+  { label: 'إعداد البوت', to: '/bot' },
   { label: 'الدفع', to: '/payment' },
   { label: 'الاشتراك' },
 ]

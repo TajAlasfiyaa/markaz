@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
@@ -38,6 +39,7 @@ type Server struct {
 	Config   config.Config
 	Accounts *account.Store
 	Catalog  *catalog.Store
+	Bot      *bot.Store
 	Devices  *wa.DeviceStore
 	Pairer   Pairer
 	DB       Pinger
@@ -70,6 +72,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/courses/{id}", s.handleGetCourse)
 			r.Put("/courses/{id}", s.handleUpdateCourse)
 			r.Delete("/courses/{id}", s.handleDeleteCourse)
+
+			r.Get("/bot", s.handleBotSettings)
+			r.Put("/bot", s.handleUpdateBotSettings)
 
 			r.Get("/payment", s.handlePaymentSettings)
 			r.Put("/payment/rate", s.handleSetRate)

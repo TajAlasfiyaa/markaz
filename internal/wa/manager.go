@@ -278,6 +278,52 @@ func (m *Manager) SendText(ctx context.Context, deviceID int64, to, text string)
 	return id, nil
 }
 
+// MaxMediaBytes caps a downloaded attachment. Receipts and ID photos are far
+// smaller; anything bigger is not what the bot asked for.
+const MaxMediaBytes = 15 << 20
+
+// ErrTooLarge means an attachment is over MaxMediaBytes.
+var ErrTooLarge = errors.New("attachment too large")
+
+// DownloadMedia fetches the image or document attached to msg.
+func (m *Manager) DownloadMedia(ctx context.Context, msg Inbound) ([]byte, error) {
+	if msg.media == nil {
+		return nil, errors.New("message has no downloadable media")
+	}
+	if sized, ok := msg.media.(interface{ GetFileLength() uint64 }); ok && sized.GetFileLength() > MaxMediaBytes {
+		return nil, ErrTooLarge
+	}
+	s := m.session(msg.DeviceID)
+	if s == nil {
+		return nil, ErrNotConnected
+	}
+	data, err := s.client.Download(ctx, msg.media)
+	if err != nil {
+		return nil, fmt.Errorf("download: %w", err)
+	}
+	if len(data) > MaxMediaBytes {
+		return nil, ErrTooLarge
+	}
+	return data, nil
+}
+
+// MarkRead sends the blue ticks for msg, as a person reading it would.
+func (m *Manager) MarkRead(ctx context.Context, msg Inbound) error {
+	s := m.session(msg.DeviceID)
+	if s == nil {
+		return ErrNotConnected
+	}
+	chat, err := types.ParseJID(msg.Chat)
+	if err != nil {
+		return err
+	}
+	sender, err := types.ParseJID(msg.Sender)
+	if err != nil {
+		return err
+	}
+	return s.client.MarkRead(ctx, []types.MessageID{msg.MessageID}, time.Now(), chat, sender)
+}
+
 func (m *Manager) newSession(d Device, keys *wastore.Device) *session {
 	client := whatsmeow.NewClient(keys, newWALogger(m.log.With("device", d.ID)))
 	// Linking an old number would otherwise pull years of history we never use.

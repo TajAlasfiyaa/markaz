@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router'
 import { AppLayout } from './pages/AppLayout.tsx'
+import { BotPage } from './pages/BotPage.tsx'
 import { CoursesPage } from './pages/CoursesPage.tsx'
 import { DevicesPage } from './pages/DevicesPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
@@ -18,6 +19,7 @@ export const router = createBrowserRouter([
       { path: 'devices', element: <DevicesPage /> },
       { path: 'courses', element: <CoursesPage /> },
       { path: 'payment', element: <PaymentPage /> },
+      { path: 'bot', element: <BotPage /> },
     ],
   },
   { path: '*', element: <NotFoundPage /> },

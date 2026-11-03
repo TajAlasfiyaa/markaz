@@ -26,7 +26,7 @@ func (s *Server) handleGetCourse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.Catalog.Course(r.Context(), userFrom(r.Context()).TenantID, id)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
@@ -38,7 +38,7 @@ func (s *Server) handleCreateCourse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.Catalog.CreateCourse(r.Context(), userFrom(r.Context()).TenantID, in)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, c)
@@ -54,7 +54,7 @@ func (s *Server) handleUpdateCourse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.Catalog.UpdateCourse(r.Context(), userFrom(r.Context()).TenantID, id, in)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
@@ -66,7 +66,7 @@ func (s *Server) handleDeleteCourse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.Catalog.DeleteCourse(r.Context(), userFrom(r.Context()).TenantID, id)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -80,7 +80,7 @@ func (s *Server) handlePaymentSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rate, err := s.Catalog.Rate(r.Context(), tenantID)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"accounts": accounts, "usd_rate": rate.Rate, "usd_rate_updated_at": rate.UpdatedAt})
@@ -94,7 +94,7 @@ func (s *Server) handleSetRate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rate, err := s.Catalog.SetRate(r.Context(), userFrom(r.Context()).TenantID, body.Rate)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"usd_rate": rate.Rate, "usd_rate_updated_at": rate.UpdatedAt})
@@ -106,7 +106,7 @@ func (s *Server) handleCreatePaymentAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	a, err := s.Catalog.CreatePaymentAccount(r.Context(), userFrom(r.Context()).TenantID, in)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, a)
@@ -122,7 +122,7 @@ func (s *Server) handleUpdatePaymentAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	a, err := s.Catalog.UpdatePaymentAccount(r.Context(), userFrom(r.Context()).TenantID, id, in)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
@@ -134,7 +134,7 @@ func (s *Server) handleDeletePaymentAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	err := s.Catalog.DeletePaymentAccount(r.Context(), userFrom(r.Context()).TenantID, id)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -148,7 +148,7 @@ func (s *Server) handleReorderPaymentAccounts(w http.ResponseWriter, r *http.Req
 		return
 	}
 	err := s.Catalog.ReorderPaymentAccounts(r.Context(), userFrom(r.Context()).TenantID, body.IDs)
-	if s.catalogError(w, r, err) {
+	if s.storeError(w, r, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -164,9 +164,9 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// catalogError writes the response for a catalog error and reports whether
+// storeError writes the response for a store error and reports whether
 // there was one.
-func (s *Server) catalogError(w http.ResponseWriter, r *http.Request, err error) bool {
+func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) bool {
 	var verr *validation.Error
 	switch {
 	case err == nil:

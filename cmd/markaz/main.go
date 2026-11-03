@@ -21,8 +21,10 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
+	"github.com/TajAlasfiyaa/markaz/internal/files"
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
 	"github.com/TajAlasfiyaa/markaz/internal/jobs"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/db"
@@ -95,6 +97,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	accounts := account.NewStore(pool)
 	devices := wa.NewDeviceStore(pool)
+	cat := catalog.NewStore(pool)
+	botStore := bot.NewStore(pool)
 
 	waDSN, err := db.WithSearchPath(cfg.DatabaseURL, db.WhatsmeowSchema)
 	if err != nil {
@@ -106,7 +110,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	defer container.Close()
 
-	manager := wa.NewManager(cfg.WA, cfg.InstanceID, devices, container, wa.LogHandler{Log: log}, log)
+	registrationBot := bot.New(botStore, cat, files.NewStore(pool, cfg.FilesDir), log)
+	manager := wa.NewManager(cfg.WA, cfg.InstanceID, devices, container, registrationBot, log)
+	// Before Start, so no message arrives while the bot cannot answer.
+	registrationBot.SetMessenger(manager)
 	if err := manager.Start(ctx); err != nil {
 		return err
 	}
@@ -125,7 +132,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = jobClient.Stop(stopCtx)
 	}()
 
-	api := &httpapi.Server{Config: cfg, Accounts: accounts, Catalog: catalog.NewStore(pool), Devices: devices, Pairer: manager, DB: pool, Log: log}
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Catalog: cat, Bot: botStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),

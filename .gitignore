@@ -1,4 +1,5 @@
 /bin/
+/data/
 /.env
 *.exe
 coverage.out

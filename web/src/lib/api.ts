@@ -77,3 +77,9 @@ export type PaymentSettings = {
   usd_rate: string
   usd_rate_updated_at: string | null
 }
+
+export type BotSettings = {
+  mode: 'off' | 'test' | 'on'
+  test_phones: string[]
+  welcome_text: string
+}
