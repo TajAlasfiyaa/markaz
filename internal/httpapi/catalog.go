@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/files"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/validation"
@@ -175,7 +176,7 @@ func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) b
 		return false
 	case errors.As(err, &verr):
 		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: "invalid", Message: "check the highlighted fields", Fields: verr.Fields})
-	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, registrations.ErrNotFound), errors.Is(err, files.ErrNotFound):
+	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, registrations.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, bot.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, registrations.ErrNotPending):
 		writeError(w, http.StatusConflict, "not_pending", "the registration was already decided")

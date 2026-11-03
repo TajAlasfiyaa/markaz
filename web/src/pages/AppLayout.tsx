@@ -9,7 +9,7 @@ const nav: { label: string; to?: string }[] = [
   { label: 'الأرقام', to: '/devices' },
   { label: 'الدورات', to: '/courses' },
   { label: 'المسجلون', to: '/registrations' },
-  { label: 'المحادثات' },
+  { label: 'المحادثات', to: '/conversations' },
   { label: 'إعداد البوت', to: '/bot' },
   { label: 'الدفع', to: '/payment' },
   { label: 'الاشتراك' },

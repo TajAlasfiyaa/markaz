@@ -83,6 +83,9 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/registrations/{id}/reject", s.handleRejectRegistration)
 			r.With(cacheable).Get("/files/{id}", s.handleFile)
 
+			r.Get("/conversations", s.handlePausedChats)
+			r.Post("/conversations/{id}/resume", s.handleResumeChat)
+
 			r.Get("/bot", s.handleBotSettings)
 			r.Put("/bot", s.handleUpdateBotSettings)
 

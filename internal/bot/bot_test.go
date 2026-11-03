@@ -218,8 +218,23 @@ func TestHumanHandoff(t *testing.T) {
 	if got := h.send("0"); got != "" {
 		t.Fatalf("bot answered after staff reply: %q", got)
 	}
-	h.clock = h.clock.Add(13 * time.Hour)
-	expect(t, h.send("سلام"), "أهلاً بيك")
+
+	// The dashboard lists the chat, and resuming it brings the bot back.
+	ctx := context.Background()
+	paused, err := h.bot.store.PausedChats(ctx, h.tenant, h.clock)
+	if err != nil || len(paused) != 1 || paused[0].Reason != pauseStaffReplied || paused[0].Phone != studentPhone {
+		t.Fatalf("paused chats: %+v %v", paused, err)
+	}
+	if err := h.bot.store.Resume(ctx, h.tenant+1, paused[0].ID); err == nil {
+		t.Fatal("another tenant resumed the chat")
+	}
+	if err := h.bot.store.Resume(ctx, h.tenant, paused[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if paused, _ := h.bot.store.PausedChats(ctx, h.tenant, h.clock); len(paused) != 0 {
+		t.Fatalf("still paused after resume: %+v", paused)
+	}
+	expect(t, h.send("سلام"), "اختار رقم")
 }
 
 func TestModes(t *testing.T) {

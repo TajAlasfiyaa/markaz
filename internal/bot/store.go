@@ -296,3 +296,44 @@ func (s *Store) abandon(ctx context.Context, tenantID, id int64) error {
 }
 
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+
+// Paused is a chat the bot stepped out of.
+type Paused struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Phone       string    `json:"phone"`
+	Reason      string    `json:"reason"` // "asked_human" or "staff_replied"
+	PausedUntil time.Time `json:"paused_until"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// PausedChats lists the chats where the bot is silent at now, the ones
+// waiting longest first.
+func (s *Store) PausedChats(ctx context.Context, tenantID int64, now time.Time) ([]Paused, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT cv.id, ct.display_name, ct.phone, cv.pause_reason, cv.paused_until, cv.updated_at
+		   FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id
+		  WHERE cv.tenant_id = $1 AND cv.paused_until > $2
+		  ORDER BY cv.updated_at`, tenantID, now)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Paused])
+}
+
+// ErrNotFound means the tenant has no such conversation.
+var ErrNotFound = errors.New("conversation not found")
+
+// Resume lets the bot answer a paused chat again from the next message.
+func (s *Store) Resume(ctx context.Context, tenantID, id int64) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE conversations SET paused_until = NULL, pause_reason = NULL, updated_at = now()
+		  WHERE tenant_id = $1 AND id = $2`, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

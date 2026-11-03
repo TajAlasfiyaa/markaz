@@ -109,3 +109,12 @@ export type Registration = RegistrationSummary & {
   reviewed_at: string | null
   reviewed_by: string
 }
+
+export type PausedChat = {
+  id: number
+  name: string
+  phone: string
+  reason: 'asked_human' | 'staff_replied'
+  paused_until: string
+  updated_at: string
+}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/TajAlasfiyaa/markaz/internal/bot"
 )
@@ -25,4 +26,24 @@ func (s *Server) handleUpdateBotSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handlePausedChats(w http.ResponseWriter, r *http.Request) {
+	chats, err := s.Bot.PausedChats(r.Context(), userFrom(r.Context()).TenantID, time.Now())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"conversations": chats})
+}
+
+func (s *Server) handleResumeChat(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if s.storeError(w, r, s.Bot.Resume(r.Context(), userFrom(r.Context()).TenantID, id)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
