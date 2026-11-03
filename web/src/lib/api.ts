@@ -82,7 +82,15 @@ export type BotSettings = {
   mode: 'off' | 'test' | 'on'
   test_phones: string[]
   welcome_text: string
+  faq: { q: string; a: string }[]
+  accept_text: string
+  reject_text: string
+  human_pause_hours: number
+  conversation_ttl_minutes: number
+  preview: string
 }
+
+export type RegistrationField = { key: string; label: string; type: 'text' | 'image' | 'file' }
 
 export type RegistrationStatus = 'pending_review' | 'approved' | 'rejected'
 

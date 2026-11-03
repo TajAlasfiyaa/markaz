@@ -221,7 +221,9 @@ func (t *turn) run() error {
 		case 0:
 			return t.showMenu(t.c.State == stateFields || t.c.State == stateReceipt)
 		case 9:
-			if t.c.State != stateFields { // a 9 while typing details is an answer
+			// A 9 while typing details is an answer, and in a list of nine
+			// or more it picks the ninth item.
+			if t.c.State != stateFields && t.listLen() < 9 {
 				return t.handOff()
 			}
 		}
@@ -323,6 +325,21 @@ func (t *turn) browse(pick int) error {
 		}
 	}
 	return t.say(notUnderstood + "\n\n" + t.again())
+}
+
+// listLen is how many numbered items the current step offers, 0 when it
+// is not a list.
+func (t *turn) listLen() int {
+	step, arg, _ := strings.Cut(t.c.Step, ":")
+	switch {
+	case t.c.State != stateBrowsing:
+		return 0
+	case step == "courses":
+		return len(strings.Split(arg, ","))
+	case step == "faq":
+		return len(t.st.FAQ)
+	}
+	return 0
 }
 
 // again repeats what the current step asked, for a reply that did not fit.

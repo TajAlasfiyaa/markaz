@@ -13,7 +13,7 @@ func (s *Server) handleBotSettings(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, bot.SettingsInput{Mode: st.Mode, TestPhones: st.TestPhones, Welcome: st.Welcome})
+	writeJSON(w, http.StatusOK, st.Input())
 }
 
 func (s *Server) handleUpdateBotSettings(w http.ResponseWriter, r *http.Request) {
@@ -46,4 +46,27 @@ func (s *Server) handleResumeChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleBotFields(w http.ResponseWriter, r *http.Request) {
+	fields, err := s.Bot.Fields(r.Context(), userFrom(r.Context()).TenantID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"fields": fields})
+}
+
+func (s *Server) handleSetBotFields(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Fields []bot.Field `json:"fields"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	fields, err := s.Bot.SetFields(r.Context(), userFrom(r.Context()).TenantID, body.Fields)
+	if s.storeError(w, r, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"fields": fields})
 }

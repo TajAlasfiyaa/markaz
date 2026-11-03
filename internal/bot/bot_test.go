@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -274,4 +275,21 @@ func TestParseChoiceAndAmounts(t *testing.T) {
 	if got := formatAmount("1234567"); got != "1,234,567" {
 		t.Errorf("formatAmount = %s", got)
 	}
+}
+
+func TestNinthCourse(t *testing.T) {
+	h := newHarness(t)
+	for i := 1; i <= 9; i++ {
+		h.addCourse(catalog.CourseInput{Title: fmt.Sprintf("دورة %d", i), Price: "1000", Status: "open"})
+	}
+	h.send("hi")
+	expect(t, h.send("1"), "9️⃣ دورة")
+	if got := h.send("9"); strings.Contains(got, "حوّلتك") || !strings.Contains(got, "سجّل في الدورة") {
+		t.Fatalf("9 in a long list did not pick the ninth course:\n%s", got)
+	}
+	expect(t, h.send("9"), "حوّلتك لموظف") // outside the list, 9 still means a person
+}
+
+func docMessage(mimetype string) wa.Inbound {
+	return wa.Inbound{Media: "document", Mimetype: mimetype}
 }

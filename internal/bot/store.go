@@ -2,8 +2,11 @@ package bot
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +48,19 @@ type Settings struct {
 	TTL        time.Duration
 	Mode       string
 	TestPhones []string
+	AcceptText string
+	RejectText string
+}
+
+// Input returns st as the dashboard edits it, with a preview of the
+// bot's first reply.
+func (st Settings) Input() SettingsInput {
+	return SettingsInput{
+		Mode: st.Mode, TestPhones: st.TestPhones, Welcome: st.Welcome, FAQ: st.FAQ,
+		AcceptText: st.AcceptText, RejectText: st.RejectText,
+		HumanPauseHours: int(st.HumanPause / time.Hour), TTLMinutes: int(st.TTL / time.Minute),
+		Preview: welcomeText(st) + "\n\n" + menuText(st),
+	}
 }
 
 // FAQ is one question the bot can answer from the menu.
@@ -55,9 +71,9 @@ type FAQ struct {
 
 // Field is one thing the bot asks a student for while registering.
 type Field struct {
-	Key   string
-	Label string
-	Type  string // "text", "image" or "file" (image or PDF)
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Type  string `json:"type"` // "text", "image" or "file" (image or PDF)
 }
 
 // defaultFields apply until a center sets its own.
@@ -97,10 +113,12 @@ func (s *Store) Settings(ctx context.Context, tenantID int64) (Settings, error) 
 	var faq []byte
 	var pauseHours, ttlMinutes int
 	err := s.pool.QueryRow(ctx,
-		`SELECT t.name, ts.welcome_text, ts.faq, ts.human_pause_hours, ts.conversation_ttl_minutes, ts.bot_mode, ts.test_phones
+		`SELECT t.name, ts.welcome_text, ts.faq, ts.human_pause_hours, ts.conversation_ttl_minutes, ts.bot_mode, ts.test_phones,
+		        ts.accept_text, ts.reject_text
 		   FROM tenants t JOIN tenant_settings ts ON ts.tenant_id = t.id
 		  WHERE t.id = $1`, tenantID).
-		Scan(&st.CenterName, &st.Welcome, &faq, &pauseHours, &ttlMinutes, &st.Mode, &st.TestPhones)
+		Scan(&st.CenterName, &st.Welcome, &faq, &pauseHours, &ttlMinutes, &st.Mode, &st.TestPhones,
+			&st.AcceptText, &st.RejectText)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -112,12 +130,26 @@ func (s *Store) Settings(ctx context.Context, tenantID int64) (Settings, error) 
 	return st, nil
 }
 
-// SettingsInput is what the dashboard edits.
+// SettingsInput is what the dashboard edits. Zero timings mean the defaults.
 type SettingsInput struct {
-	Mode       string   `json:"mode"`
-	TestPhones []string `json:"test_phones"`
-	Welcome    string   `json:"welcome_text"`
+	Mode            string   `json:"mode"`
+	TestPhones      []string `json:"test_phones"`
+	Welcome         string   `json:"welcome_text"`
+	FAQ             []FAQ    `json:"faq"`
+	AcceptText      string   `json:"accept_text"`
+	RejectText      string   `json:"reject_text"`
+	HumanPauseHours int      `json:"human_pause_hours"`
+	TTLMinutes      int      `json:"conversation_ttl_minutes"`
+	// Preview is output only: the bot's first reply as a student sees it.
+	Preview string `json:"preview"`
 }
+
+// Limits on what a center can configure.
+const (
+	maxFAQ            = 8 // one keypad digit each; 9 is "talk to a person"
+	defaultPauseHours = 12
+	defaultTTLMinutes = 120
+)
 
 // UpdateSettings validates and saves in. Phones are stored in international
 // form, the way WhatsApp reports senders.
@@ -146,18 +178,61 @@ func (s *Store) UpdateSettings(ctx context.Context, tenantID int64, in SettingsI
 	if in.Mode == ModeTest && len(phones) == 0 && fields["test_phones"] == "" {
 		fields["test_phones"] = "required"
 	}
-	in.Welcome = strings.TrimSpace(in.Welcome)
-	if utf8.RuneCountInString(in.Welcome) > 1000 {
-		fields["welcome_text"] = "too_long"
+	for name, text := range map[string]*string{"welcome_text": &in.Welcome, "accept_text": &in.AcceptText, "reject_text": &in.RejectText} {
+		*text = strings.TrimSpace(*text)
+		if utf8.RuneCountInString(*text) > 1000 {
+			fields[name] = "too_long"
+		}
+	}
+	faq := make([]FAQ, 0, len(in.FAQ))
+	for _, f := range in.FAQ {
+		f.Q, f.A = strings.TrimSpace(f.Q), strings.TrimSpace(f.A)
+		switch {
+		case f.Q == "" && f.A == "":
+			continue
+		case f.Q == "" || f.A == "":
+			fields["faq"] = "incomplete"
+		case utf8.RuneCountInString(f.Q) > 200 || utf8.RuneCountInString(f.A) > 1500:
+			fields["faq"] = "too_long"
+		}
+		faq = append(faq, f)
+	}
+	if len(faq) > maxFAQ {
+		fields["faq"] = "too_many"
+	}
+	if in.HumanPauseHours == 0 {
+		in.HumanPauseHours = defaultPauseHours
+	}
+	if in.HumanPauseHours < 1 || in.HumanPauseHours > 72 {
+		fields["human_pause_hours"] = "invalid"
+	}
+	if in.TTLMinutes == 0 {
+		in.TTLMinutes = defaultTTLMinutes
+	}
+	if in.TTLMinutes < 30 || in.TTLMinutes > 24*60 {
+		fields["conversation_ttl_minutes"] = "invalid"
 	}
 	if err := validation.Check(fields); err != nil {
 		return SettingsInput{}, err
 	}
-	in.TestPhones = phones
-	_, err := s.pool.Exec(ctx,
-		`UPDATE tenant_settings SET bot_mode = $2, test_phones = $3, welcome_text = $4 WHERE tenant_id = $1`,
-		tenantID, in.Mode, in.TestPhones, in.Welcome)
-	return in, err
+	in.TestPhones, in.FAQ = phones, faq
+	rawFAQ, err := json.Marshal(faq)
+	if err != nil {
+		return SettingsInput{}, err
+	}
+	_, err = s.pool.Exec(ctx,
+		`UPDATE tenant_settings SET bot_mode = $2, test_phones = $3, welcome_text = $4, faq = $5,
+		        accept_text = $6, reject_text = $7, human_pause_hours = $8, conversation_ttl_minutes = $9
+		  WHERE tenant_id = $1`,
+		tenantID, in.Mode, in.TestPhones, in.Welcome, rawFAQ, in.AcceptText, in.RejectText, in.HumanPauseHours, in.TTLMinutes)
+	if err != nil {
+		return SettingsInput{}, err
+	}
+	st, err := s.Settings(ctx, tenantID)
+	if err != nil {
+		return SettingsInput{}, err
+	}
+	return st.Input(), nil
 }
 
 // NormalizePhone turns a number as people write it in Sudan ("0912 345 678",
@@ -336,4 +411,55 @@ func (s *Store) Resume(ctx context.Context, tenantID, id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+var fieldKeyRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
+
+// SetFields replaces what the bot asks students for. A field keeps its key
+// across edits, so answers already given stay matched to their label; new
+// fields get a fresh key.
+func (s *Store) SetFields(ctx context.Context, tenantID int64, fields []Field) ([]Field, error) {
+	errs := map[string]string{}
+	switch {
+	case len(fields) == 0:
+		errs["fields"] = "required"
+	case len(fields) > 10:
+		errs["fields"] = "too_many"
+	}
+	seen := map[string]bool{}
+	for i := range fields {
+		f := &fields[i]
+		f.Label = strings.TrimSpace(f.Label)
+		if n := utf8.RuneCountInString(f.Label); n == 0 || n > 100 {
+			errs["fields"] = "label"
+		}
+		if f.Type != "text" && f.Type != "image" && f.Type != "file" {
+			errs["fields"] = "type"
+		}
+		if !fieldKeyRe.MatchString(f.Key) || seen[f.Key] {
+			var b [4]byte
+			if _, err := rand.Read(b[:]); err != nil {
+				return nil, err
+			}
+			f.Key = "field_" + hex.EncodeToString(b[:])
+		}
+		seen[f.Key] = true
+	}
+	if err := validation.Check(errs); err != nil {
+		return nil, err
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM registration_fields WHERE tenant_id = $1`, tenantID); err != nil {
+			return err
+		}
+		for i, f := range fields {
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO registration_fields (tenant_id, key, label, type, sort_order) VALUES ($1, $2, $3, $4, $5)`,
+				tenantID, f.Key, f.Label, f.Type, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return fields, err
 }

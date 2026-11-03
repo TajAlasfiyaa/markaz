@@ -88,6 +88,8 @@ func (s *Server) Handler() http.Handler {
 
 			r.Get("/bot", s.handleBotSettings)
 			r.Put("/bot", s.handleUpdateBotSettings)
+			r.Get("/bot/fields", s.handleBotFields)
+			r.Put("/bot/fields", s.handleSetBotFields)
 
 			r.Get("/payment", s.handlePaymentSettings)
 			r.Put("/payment/rate", s.handleSetRate)
