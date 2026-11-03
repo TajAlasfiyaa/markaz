@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/TajAlasfiyaa/markaz/internal/platform/validation"
 )
 
 var (
@@ -54,17 +56,7 @@ type SignupInput struct {
 }
 
 // ValidationError lists the fields that failed validation.
-type ValidationError struct {
-	Fields map[string]string
-}
-
-func (e *ValidationError) Error() string {
-	parts := make([]string, 0, len(e.Fields))
-	for f, msg := range e.Fields {
-		parts = append(parts, f+": "+msg)
-	}
-	return "invalid input: " + strings.Join(parts, ", ")
-}
+type ValidationError = validation.Error
 
 // Validate trims the input and checks every field.
 func (in *SignupInput) Validate() error {

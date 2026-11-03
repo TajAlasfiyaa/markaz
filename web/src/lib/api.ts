@@ -15,11 +15,14 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const method = init.method ?? 'GET'
+  // The server only accepts JSON writes (its CSRF defence), even bodiless ones like DELETE.
+  const body = init.body ?? (method === 'GET' ? undefined : {})
   const res = await fetch(`/api${path}`, {
-    method: init.method ?? 'GET',
+    method,
     credentials: 'same-origin',
-    headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (res.status === 204) return undefined as T
 
@@ -46,4 +49,31 @@ export type Device = {
   paired_at: string | null
   cooldown_until: string | null
   last_seen_at: string | null
+}
+
+export type Course = {
+  id: number
+  title: string
+  description: string
+  price: string
+  currency: 'SDG' | 'USD'
+  starts_on: string
+  status: 'draft' | 'open' | 'closed'
+  students_group_link: string
+  registrations: number
+}
+
+export type CourseInput = Omit<Course, 'id' | 'registrations'>
+
+export type PaymentAccount = {
+  id: number
+  label: string
+  account_name: string
+  account_number: string
+}
+
+export type PaymentSettings = {
+  accounts: PaymentAccount[]
+  usd_rate: string
+  usd_rate_updated_at: string | null
 }

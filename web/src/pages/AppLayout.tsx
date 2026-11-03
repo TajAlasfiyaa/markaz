@@ -7,11 +7,11 @@ import { useLogout, useMe } from '../lib/auth.ts'
 const nav: { label: string; to?: string }[] = [
   { label: 'الرئيسية', to: '/' },
   { label: 'الأرقام', to: '/devices' },
-  { label: 'الدورات' },
+  { label: 'الدورات', to: '/courses' },
   { label: 'المسجلون' },
   { label: 'المحادثات' },
   { label: 'إعداد البوت' },
-  { label: 'الدفع' },
+  { label: 'الدفع', to: '/payment' },
   { label: 'الاشتراك' },
 ]
 

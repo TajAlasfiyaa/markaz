@@ -3,19 +3,13 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { Alert, Button, Field } from '../components/ui.tsx'
 import { ApiError } from '../lib/api.ts'
 import { useLogin, useMe, useSignup } from '../lib/auth.ts'
-
-const fieldMessages: Record<string, string> = {
-  required: 'هذا الحقل مطلوب',
-  invalid: 'القيمة غير صحيحة',
-  taken: 'البريد مسجّل من قبل',
-}
+import { fieldError as baseFieldError } from '../lib/errors.ts'
 
 function fieldError(err: unknown, name: string): string | undefined {
-  if (!(err instanceof ApiError)) return undefined
-  const raw = err.fields[name]
-  if (!raw) return undefined
-  if (name === 'password' && raw.startsWith('at least')) return 'كلمة السر لازم تكون 8 حروف على الأقل'
-  return fieldMessages[raw] ?? raw
+  if (name === 'password' && err instanceof ApiError && err.fields.password?.startsWith('at least')) {
+    return 'كلمة السر لازم تكون 8 حروف على الأقل'
+  }
+  return baseFieldError(err, name)
 }
 
 function AuthShell({ title, children, footer }: { title: string; children: ReactNode; footer: ReactNode }) {

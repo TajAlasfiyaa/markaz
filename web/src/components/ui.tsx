@@ -1,8 +1,15 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react'
 
 const buttonStyles = {
   primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-600/50',
   secondary: 'border border-stone-300 bg-white text-stone-800 hover:bg-stone-100 disabled:opacity-50',
+  danger: 'border border-red-200 bg-white text-red-700 hover:bg-red-50 disabled:opacity-50',
 }
 
 export function Button({
@@ -18,26 +25,49 @@ export function Button({
   )
 }
 
-export function Field({
-  label,
-  error,
-  hint,
-  ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; hint?: string }) {
-  const id = props.id ?? props.name
+const controlStyles =
+  'block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-xs outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 aria-invalid:border-red-500'
+
+type FieldProps = { label: string; error?: string; hint?: string }
+
+function FieldShell({ id, label, error, hint, children }: FieldProps & { id?: string; children: ReactNode }) {
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium text-stone-700">
         {label}
       </label>
-      <input
-        id={id}
-        aria-invalid={error ? true : undefined}
-        className="block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-xs outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 aria-invalid:border-red-500"
-        {...props}
-      />
+      {children}
       {error ? <p className="text-sm text-red-600">{error}</p> : hint ? <p className="text-sm text-stone-500">{hint}</p> : null}
     </div>
+  )
+}
+
+export function Field({ label, error, hint, ...props }: InputHTMLAttributes<HTMLInputElement> & FieldProps) {
+  const id = props.id ?? props.name
+  return (
+    <FieldShell id={id} label={label} error={error} hint={hint}>
+      <input id={id} aria-invalid={error ? true : undefined} className={controlStyles} {...props} />
+    </FieldShell>
+  )
+}
+
+export function TextArea({ label, error, hint, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldProps) {
+  const id = props.id ?? props.name
+  return (
+    <FieldShell id={id} label={label} error={error} hint={hint}>
+      <textarea id={id} aria-invalid={error ? true : undefined} className={controlStyles} rows={4} {...props} />
+    </FieldShell>
+  )
+}
+
+export function Select({ label, error, hint, children, ...props }: SelectHTMLAttributes<HTMLSelectElement> & FieldProps) {
+  const id = props.id ?? props.name
+  return (
+    <FieldShell id={id} label={label} error={error} hint={hint}>
+      <select id={id} aria-invalid={error ? true : undefined} className={controlStyles} {...props}>
+        {children}
+      </select>
+    </FieldShell>
   )
 }
 
@@ -56,4 +86,29 @@ export function Alert({ tone = 'info', children }: { tone?: 'info' | 'warning' |
       {children}
     </div>
   )
+}
+
+// Modal is a native <dialog> opened on mount; Escape and the backdrop close it.
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <dialog
+      ref={(el) => {
+        if (el && !el.open) el.showModal()
+      }}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) e.currentTarget.close()
+      }}
+      className="m-auto w-full max-w-lg rounded-xl p-0 shadow-xl backdrop:bg-stone-900/40"
+    >
+      <div className="max-h-[85dvh] overflow-y-auto p-6">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <div className="mt-4">{children}</div>
+      </div>
+    </dialog>
+  )
+}
+
+export function Badge({ tone, children }: { tone: string; children: ReactNode }) {
+  return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${tone}`}>{children}</span>
 }

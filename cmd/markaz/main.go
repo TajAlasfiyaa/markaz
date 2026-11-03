@@ -21,6 +21,7 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
 	"github.com/TajAlasfiyaa/markaz/internal/jobs"
@@ -124,7 +125,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = jobClient.Stop(stopCtx)
 	}()
 
-	api := &httpapi.Server{Config: cfg, Accounts: accounts, Devices: devices, Pairer: manager, DB: pool, Log: log}
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Catalog: catalog.NewStore(pool), Devices: devices, Pairer: manager, DB: pool, Log: log}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),

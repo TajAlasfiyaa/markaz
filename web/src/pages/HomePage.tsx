@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { DailyRate } from '../components/DailyRate.tsx'
 import { Card } from '../components/ui.tsx'
 import { api, type Device } from '../lib/api.ts'
 import { useMe } from '../lib/auth.ts'
@@ -37,6 +38,7 @@ export function HomePage() {
           <p className="mt-3 text-sm text-stone-400">قريباً</p>
         </Card>
       </div>
+      <DailyRate compact />
     </>
   )
 }

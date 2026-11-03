@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
 	"github.com/TajAlasfiyaa/markaz/internal/testdb"
@@ -53,6 +55,7 @@ func TestAuthAndDevices(t *testing.T) {
 	api := &httpapi.Server{
 		Config:   config.Config{Env: "dev", SessionTTL: time.Hour},
 		Accounts: account.NewStore(pool),
+		Catalog:  catalog.NewStore(pool),
 		Devices:  wa.NewDeviceStore(pool),
 		Pairer:   noPairer{},
 		DB:       pool,
@@ -96,6 +99,38 @@ func TestAuthAndDevices(t *testing.T) {
 	}
 	if code, _ := c.do("GET", "/api/devices/999/pair", ""); code != http.StatusNotFound {
 		t.Fatalf("pair unknown device: %d", code)
+	}
+
+	code, body = c.do("POST", "/api/courses", `{"title":"","price":"x"}`)
+	if fields, _ := body["fields"].(map[string]any); code != http.StatusUnprocessableEntity || fields["title"] != "required" {
+		t.Fatalf("invalid course: %d %v", code, body)
+	}
+	code, body = c.do("POST", "/api/courses", `{"title":"دورة","price":"100","starts_on":"2026-12-01"}`)
+	if code != http.StatusCreated || body["starts_on"] != "2026-12-01" {
+		t.Fatalf("create course: %d %v", code, body)
+	}
+	courseID := fmt.Sprint(body["id"])
+	code, body = c.do("PUT", "/api/courses/"+courseID, `{"title":"دورة","price":"100","status":"open"}`)
+	if code != http.StatusOK || body["status"] != "open" {
+		t.Fatalf("open course: %d %v", code, body)
+	}
+	if code, _ := c.do("DELETE", "/api/courses/"+courseID, "{}"); code != http.StatusNoContent {
+		t.Fatalf("delete course: %d", code)
+	}
+	if code, _ := c.do("GET", "/api/courses/"+courseID, ""); code != http.StatusNotFound {
+		t.Fatalf("deleted course: %d", code)
+	}
+
+	code, body = c.do("POST", "/api/payment/accounts", `{"label":"بنكك","account_name":"مركز النور","account_number":"123"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create account: %d %v", code, body)
+	}
+	if code, body := c.do("PUT", "/api/payment/rate", `{"usd_rate":"2600"}`); code != http.StatusOK || body["usd_rate"] != "2600" {
+		t.Fatalf("set rate: %d %v", code, body)
+	}
+	code, body = c.do("GET", "/api/payment", "")
+	if accounts, _ := body["accounts"].([]any); code != http.StatusOK || len(accounts) != 1 || body["usd_rate"] != "2600" {
+		t.Fatalf("payment settings: %d %v", code, body)
 	}
 
 	if code, _ := c.do("POST", "/api/auth/logout", "{}"); code != http.StatusNoContent {

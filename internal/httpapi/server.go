@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
@@ -36,6 +37,7 @@ type Pinger interface {
 type Server struct {
 	Config   config.Config
 	Accounts *account.Store
+	Catalog  *catalog.Store
 	Devices  *wa.DeviceStore
 	Pairer   Pairer
 	DB       Pinger
@@ -62,6 +64,19 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/devices", s.handleListDevices)
 			r.Post("/devices", s.handleCreateDevice)
 			r.Get("/devices/{id}/pair", s.handlePairDevice)
+
+			r.Get("/courses", s.handleListCourses)
+			r.Post("/courses", s.handleCreateCourse)
+			r.Get("/courses/{id}", s.handleGetCourse)
+			r.Put("/courses/{id}", s.handleUpdateCourse)
+			r.Delete("/courses/{id}", s.handleDeleteCourse)
+
+			r.Get("/payment", s.handlePaymentSettings)
+			r.Put("/payment/rate", s.handleSetRate)
+			r.Post("/payment/accounts", s.handleCreatePaymentAccount)
+			r.Put("/payment/accounts/order", s.handleReorderPaymentAccounts)
+			r.Put("/payment/accounts/{id}", s.handleUpdatePaymentAccount)
+			r.Delete("/payment/accounts/{id}", s.handleDeletePaymentAccount)
 		})
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
