@@ -41,11 +41,19 @@ func (f *fakeMessenger) last() string {
 	return out
 }
 
+type fakeAlerter struct{ sent []Alert }
+
+func (f *fakeAlerter) Alert(_ context.Context, a Alert) error {
+	f.sent = append(f.sent, a)
+	return nil
+}
+
 type harness struct {
 	t      *testing.T
 	pool   *pgxpool.Pool
 	bot    *Bot
 	out    *fakeMessenger
+	alerts *fakeAlerter
 	tenant int64
 	device int64
 	clock  time.Time
@@ -69,7 +77,9 @@ func newHarness(t *testing.T) *harness {
 	}
 	h := &harness{t: t, pool: pool, out: &fakeMessenger{}, tenant: u.TenantID, device: d.ID,
 		clock: time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)}
-	h.bot = New(NewStore(pool), catalog.NewStore(pool), files.NewStore(pool, t.TempDir()), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.bot = New(NewStore(pool), catalog.NewStore(pool), files.NewStore(pool, t.TempDir()), "https://markaz.test", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.alerts = &fakeAlerter{}
+	h.bot.SetAlerter(h.alerts)
 	h.bot.SetMessenger(h.out)
 	h.bot.now = func() time.Time { return h.clock }
 	if _, err := h.bot.store.UpdateSettings(ctx, h.tenant, SettingsInput{Mode: ModeOn}); err != nil {

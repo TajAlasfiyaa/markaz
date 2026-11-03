@@ -28,26 +28,52 @@ type Messenger interface {
 	MarkRead(ctx context.Context, msg wa.Inbound) error
 }
 
+// Alert is a WhatsApp message for the center's own staff.
+type Alert struct {
+	TenantID int64
+	DeviceID int64 // the number that sends it
+	Kind     string
+	Phones   []string
+	Text     string
+}
+
+// Alerter queues alerts to send in the background.
+type Alerter interface {
+	Alert(ctx context.Context, a Alert) error
+}
+
+// Alert kinds, as notifications.kind stores them.
+const (
+	AlertNewRegistration = "new_registration"
+	AlertAskedHuman      = "asked_human"
+)
+
 // Bot implements wa.Handler.
 type Bot struct {
-	store   *Store
-	catalog *catalog.Store
-	files   *files.Store
-	out     Messenger
-	log     *slog.Logger
-	now     func() time.Time
+	store     *Store
+	catalog   *catalog.Store
+	files     *files.Store
+	out       Messenger
+	alerts    Alerter
+	publicURL string
+	log       *slog.Logger
+	now       func() time.Time
 
 	mu    sync.Mutex
 	chats map[string]chan func()
 }
 
-func New(store *Store, cat *catalog.Store, fs *files.Store, log *slog.Logger) *Bot {
-	return &Bot{store: store, catalog: cat, files: fs, log: log, now: time.Now, chats: map[string]chan func(){}}
+// New builds the bot. publicURL is the dashboard's address, for alert links.
+func New(store *Store, cat *catalog.Store, fs *files.Store, publicURL string, log *slog.Logger) *Bot {
+	return &Bot{store: store, catalog: cat, files: fs, publicURL: publicURL, log: log, now: time.Now, chats: map[string]chan func(){}}
 }
 
 // SetMessenger connects the bot to WhatsApp. The manager needs the bot as
 // its handler, so it is wired after both exist.
 func (b *Bot) SetMessenger(m Messenger) { b.out = m }
+
+// SetAlerter connects the job queue that delivers staff alerts.
+func (b *Bot) SetAlerter(a Alerter) { b.alerts = a }
 
 // HandleInbound queues a student's message. It returns at once: answering
 // waits on typing delays, which must not hold up the WhatsApp connection.
@@ -177,6 +203,10 @@ func (b *Bot) handle(msg wa.Inbound) {
 
 // answers reports whether the bot replies to phone under st's mode.
 func answers(st Settings, phone string) bool {
+	// The center's own alert numbers are staff, not students.
+	if phone != "" && slices.Contains(st.AlertTargets(), phone) {
+		return false
+	}
 	switch st.Mode {
 	case ModeOn:
 		return true
@@ -292,7 +322,24 @@ func (t *turn) showMenu(cancelling bool) error {
 func (t *turn) handOff() error {
 	until := t.b.now().Add(t.st.HumanPause)
 	t.c.PausedUntil, t.c.PauseReason = &until, pauseAskedHuman
-	return t.say(humanHandoff)
+	if err := t.say(humanHandoff); err != nil {
+		return err
+	}
+	t.alert(AlertAskedHuman, askedHumanAlert(t.msg.PushName, t.msg.Phone, t.b.publicURL))
+	return nil
+}
+
+// alert tells the center's staff about something. A failure is logged and
+// never stops the student's conversation.
+func (t *turn) alert(kind, text string) {
+	phones := t.st.AlertTargets()
+	if t.b.alerts == nil || len(phones) == 0 {
+		return
+	}
+	err := t.b.alerts.Alert(t.ctx, Alert{TenantID: t.msg.TenantID, DeviceID: t.msg.DeviceID, Kind: kind, Phones: phones, Text: text})
+	if err != nil {
+		t.b.log.Warn("queue staff alert", "tenant", t.msg.TenantID, "kind", kind, "err", err)
+	}
 }
 
 // browse handles the menu, the course list, FAQ and course details. Steps:
@@ -543,7 +590,15 @@ func (t *turn) receipt() error {
 		return err
 	}
 	t.c.State, t.c.Step = stateDone, ""
-	return t.say(receivedText(r.Number))
+	if err := t.say(receivedText(r.Number)); err != nil {
+		return err
+	}
+	c, err := t.b.catalog.Course(t.ctx, t.msg.TenantID, r.CourseID)
+	if err != nil {
+		return err
+	}
+	t.alert(AlertNewRegistration, newRegistrationAlert(r, c.Title, t.msg.PushName, t.msg.Phone, saved.Duplicate, t.b.publicURL))
+	return nil
 }
 
 // saveAttachment stores the message's image, or image or PDF when pdf is

@@ -41,6 +41,7 @@ type Sender interface {
 
 // Deps are what the workers need.
 type Deps struct {
+	Pool          *pgxpool.Pool
 	Accounts      *account.Store
 	Devices       *wa.DeviceStore
 	Registrations *registrations.Store
@@ -53,6 +54,7 @@ func NewClient(pool *pgxpool.Pool, deps Deps) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &CleanupWorker{deps: deps})
 	river.AddWorker(workers, &NotifyWorker{deps: deps})
+	river.AddWorker(workers, &AlertWorker{deps: deps})
 
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		// River logs every poll at debug level; keep its output to info and up.

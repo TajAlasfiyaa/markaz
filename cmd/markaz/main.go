@@ -113,22 +113,24 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	defer container.Close()
 
-	registrationBot := bot.New(botStore, cat, fileStore, log)
+	registrationBot := bot.New(botStore, cat, fileStore, cfg.PublicURL, log)
 	manager := wa.NewManager(cfg.WA, cfg.InstanceID, devices, container, registrationBot, log)
-	// Before Start, so no message arrives while the bot cannot answer.
+	jobClient, err := jobs.NewClient(pool, jobs.Deps{
+		Pool: pool, Accounts: accounts, Devices: devices, Registrations: regs, Sender: manager, Log: log,
+	})
+	if err != nil {
+		return fmt.Errorf("jobs: %w", err)
+	}
+	// Wire everything before the manager starts, so no message arrives
+	// while the bot cannot answer or alert.
 	registrationBot.SetMessenger(manager)
+	registrationBot.SetAlerter(jobs.Alerter{Client: jobClient})
+	regs.SetJobs(jobClient)
 	if err := manager.Start(ctx); err != nil {
 		return err
 	}
 	defer manager.Close()
 
-	jobClient, err := jobs.NewClient(pool, jobs.Deps{
-		Accounts: accounts, Devices: devices, Registrations: regs, Sender: manager, Log: log,
-	})
-	if err != nil {
-		return fmt.Errorf("jobs: %w", err)
-	}
-	regs.SetJobs(jobClient)
 	if err := jobClient.Start(ctx); err != nil {
 		return fmt.Errorf("start jobs: %w", err)
 	}

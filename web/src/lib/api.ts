@@ -81,6 +81,8 @@ export type PaymentSettings = {
 export type BotSettings = {
   mode: 'off' | 'test' | 'on'
   test_phones: string[]
+  alert_phones: string[]
+  owner_phone: string
   welcome_text: string
   faq: { q: string; a: string }[]
   accept_text: string

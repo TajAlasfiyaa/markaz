@@ -194,3 +194,33 @@ func parseChoice(text string) int {
 	n, _ := strconv.Atoi(digits.String())
 	return n
 }
+
+func newRegistrationAlert(r registration, course, name, phone string, duplicate bool, publicURL string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "📥 طلب تسجيل جديد #%d\n\nالدورة: %s\nمن: %s\n", r.Number, course, contactLine(name, phone))
+	if r.AmountSDG != "" {
+		fmt.Fprintf(&b, "المبلغ: %s جنيه\n", formatAmount(r.AmountSDG))
+	}
+	if duplicate {
+		b.WriteString("\n⚠️ الإشعار مطابق لملف وصل المركز قبل كده، راجعه كويس.\n")
+	}
+	fmt.Fprintf(&b, "\nراجع الطلب: %s/registrations", publicURL)
+	return b.String()
+}
+
+func askedHumanAlert(name, phone, publicURL string) string {
+	return fmt.Sprintf("🙋 طالب طلب يتكلم مع موظف\n\nمن: %s\n\nرد عليه من تلفون رقم التسجيل، وبعدها رجّع البوت من هنا: %s/conversations",
+		contactLine(name, phone), publicURL)
+}
+
+func contactLine(name, phone string) string {
+	switch {
+	case name != "" && phone != "":
+		return name + " (+" + phone + ")"
+	case phone != "":
+		return "+" + phone
+	case name != "":
+		return name
+	}
+	return "رقم مخفي"
+}

@@ -36,8 +36,12 @@ export function BotPage() {
   )
 }
 
-type FormState = Omit<BotSettings, 'test_phones' | 'preview' | 'human_pause_hours' | 'conversation_ttl_minutes'> & {
+type FormState = Omit<
+  BotSettings,
+  'test_phones' | 'alert_phones' | 'owner_phone' | 'preview' | 'human_pause_hours' | 'conversation_ttl_minutes'
+> & {
   phones: string
+  alerts: string
   pause: string
   ttl: string
 }
@@ -46,6 +50,7 @@ function toForm(s: BotSettings): FormState {
   return {
     mode: s.mode,
     phones: s.test_phones.join('\n'),
+    alerts: (s.alert_phones ?? []).join('\n'),
     welcome_text: s.welcome_text,
     faq: s.faq ?? [],
     accept_text: s.accept_text,
@@ -66,6 +71,7 @@ function SettingsForm({ settings }: { settings: BotSettings }) {
         body: {
           mode: form.mode,
           test_phones: form.phones.split(/[\n,،]+/),
+          alert_phones: form.alerts.split(/[\n,،]+/),
           welcome_text: form.welcome_text,
           faq: form.faq,
           accept_text: form.accept_text,
@@ -131,6 +137,26 @@ function SettingsForm({ settings }: { settings: BotSettings }) {
             })}
           />
         )}
+      </Card>
+
+      <Card className="space-y-4">
+        <div>
+          <h2 className="font-semibold">تنبيهات المركز</h2>
+          <p className="text-sm text-stone-500">
+            رقم التسجيل بيرسل رسالة للأرقام دي لما يجي طلب جديد أو طالب يطلب موظف. البوت ما بيرد على الأرقام دي، لأنها أرقام الموظفين.
+          </p>
+        </div>
+        <TextArea
+          label="أرقام التنبيهات (لحدي 3)"
+          name="alert_phones"
+          dir="ltr"
+          rows={2}
+          placeholder={settings.owner_phone}
+          hint={`لو خليتها فاضية، التنبيهات بتمشي لرقم صاحب المركز (${settings.owner_phone}).`}
+          value={form.alerts}
+          onChange={(e) => setForm({ ...form, alerts: e.target.value })}
+          error={fieldError(err, 'alert_phones', { invalid: 'في رقم غير صحيح', too_many: 'الحد الأقصى 3 أرقام' })}
+        />
       </Card>
 
       <Card className="space-y-4">

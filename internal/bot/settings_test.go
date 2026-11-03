@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/validation"
@@ -98,5 +99,52 @@ func TestCustomFields(t *testing.T) {
 	if err := h.pool.QueryRow(ctx, `SELECT data->>$2 FROM registrations WHERE tenant_id = $1`, h.tenant, fields[1].Key).
 		Scan(&university); err != nil || university != "جامعة الخرطوم" {
 		t.Fatalf("university = %q, %v", university, err)
+	}
+}
+
+func TestAlerts(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.addCourse(catalog.CourseInput{Title: "بايثون", Price: "25000", Status: "open"})
+	if _, err := h.bot.catalog.CreatePaymentAccount(ctx, h.tenant, catalog.PaymentAccountInput{
+		Label: "بنكك", AccountName: "مركز", AccountNumber: "1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// With no alert numbers set, alerts go to the owner's signup number.
+	h.send("hi")
+	h.send("1")
+	h.send("1")
+	h.send("1")
+	h.send("محمد")
+	h.sendImage()
+	h.sendImage()
+	if len(h.alerts.sent) != 1 {
+		t.Fatalf("alerts after a registration: %+v", h.alerts.sent)
+	}
+	a := h.alerts.sent[0]
+	if a.Kind != AlertNewRegistration || len(a.Phones) != 1 || a.Phones[0] != "249912345678" || a.DeviceID != h.device {
+		t.Fatalf("registration alert: %+v", a)
+	}
+	expect(t, a.Text, "طلب تسجيل جديد #1", "بايثون", "25,000 جنيه", "https://markaz.test/registrations")
+
+	h.send("0")
+	h.send("9")
+	if len(h.alerts.sent) != 2 || h.alerts.sent[1].Kind != AlertAskedHuman {
+		t.Fatalf("alerts after asking for a person: %+v", h.alerts.sent)
+	}
+	expect(t, h.alerts.sent[1].Text, "+"+studentPhone, "https://markaz.test/conversations")
+
+	// A center's alert number is staff: the bot never answers it.
+	if _, err := h.bot.store.UpdateSettings(ctx, h.tenant, SettingsInput{Mode: ModeOn, AlertPhones: []string{"0911111111"}}); err != nil {
+		t.Fatal(err)
+	}
+	h.clock = h.clock.Add(24 * time.Hour)
+	if got := h.send("hi"); got != "" {
+		t.Fatalf("bot answered the alert number: %q", got)
+	}
+	if _, err := h.bot.store.UpdateSettings(ctx, h.tenant, SettingsInput{Mode: ModeOn, AlertPhones: []string{"1", "2", "3", "4"}}); err == nil {
+		t.Fatal("bad alert numbers accepted")
 	}
 }

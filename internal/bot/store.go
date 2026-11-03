@@ -50,13 +50,28 @@ type Settings struct {
 	TestPhones []string
 	AcceptText string
 	RejectText string
+	// AlertPhones get WhatsApp alerts. When empty, OwnerPhone does.
+	AlertPhones []string
+	OwnerPhone  string
+}
+
+// AlertTargets returns the numbers that get alerts, in WhatsApp's form.
+func (st Settings) AlertTargets() []string {
+	if len(st.AlertPhones) > 0 {
+		return st.AlertPhones
+	}
+	if p, ok := NormalizePhone(st.OwnerPhone); ok {
+		return []string{p}
+	}
+	return nil
 }
 
 // Input returns st as the dashboard edits it, with a preview of the
 // bot's first reply.
 func (st Settings) Input() SettingsInput {
 	return SettingsInput{
-		Mode: st.Mode, TestPhones: st.TestPhones, Welcome: st.Welcome, FAQ: st.FAQ,
+		Mode: st.Mode, TestPhones: st.TestPhones, AlertPhones: st.AlertPhones, OwnerPhone: st.OwnerPhone,
+		Welcome: st.Welcome, FAQ: st.FAQ,
 		AcceptText: st.AcceptText, RejectText: st.RejectText,
 		HumanPauseHours: int(st.HumanPause / time.Hour), TTLMinutes: int(st.TTL / time.Minute),
 		Preview: welcomeText(st) + "\n\n" + menuText(st),
@@ -114,11 +129,11 @@ func (s *Store) Settings(ctx context.Context, tenantID int64) (Settings, error) 
 	var pauseHours, ttlMinutes int
 	err := s.pool.QueryRow(ctx,
 		`SELECT t.name, ts.welcome_text, ts.faq, ts.human_pause_hours, ts.conversation_ttl_minutes, ts.bot_mode, ts.test_phones,
-		        ts.accept_text, ts.reject_text
+		        ts.accept_text, ts.reject_text, ts.alert_phones, t.owner_phone
 		   FROM tenants t JOIN tenant_settings ts ON ts.tenant_id = t.id
 		  WHERE t.id = $1`, tenantID).
 		Scan(&st.CenterName, &st.Welcome, &faq, &pauseHours, &ttlMinutes, &st.Mode, &st.TestPhones,
-			&st.AcceptText, &st.RejectText)
+			&st.AcceptText, &st.RejectText, &st.AlertPhones, &st.OwnerPhone)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -134,14 +149,17 @@ func (s *Store) Settings(ctx context.Context, tenantID int64) (Settings, error) 
 type SettingsInput struct {
 	Mode            string   `json:"mode"`
 	TestPhones      []string `json:"test_phones"`
+	AlertPhones     []string `json:"alert_phones"`
 	Welcome         string   `json:"welcome_text"`
 	FAQ             []FAQ    `json:"faq"`
 	AcceptText      string   `json:"accept_text"`
 	RejectText      string   `json:"reject_text"`
 	HumanPauseHours int      `json:"human_pause_hours"`
 	TTLMinutes      int      `json:"conversation_ttl_minutes"`
-	// Preview is output only: the bot's first reply as a student sees it.
-	Preview string `json:"preview"`
+	// Output only: the bot's first reply as a student sees it, and the
+	// signup number alerts fall back to.
+	Preview    string `json:"preview"`
+	OwnerPhone string `json:"owner_phone"`
 }
 
 // Limits on what a center can configure.
@@ -158,22 +176,10 @@ func (s *Store) UpdateSettings(ctx context.Context, tenantID int64, in SettingsI
 	if in.Mode != ModeOff && in.Mode != ModeTest && in.Mode != ModeOn {
 		fields["mode"] = "invalid"
 	}
-	phones := make([]string, 0, len(in.TestPhones))
-	for _, p := range in.TestPhones {
-		if strings.TrimSpace(p) == "" {
-			continue
-		}
-		n, ok := NormalizePhone(p)
-		if !ok {
-			fields["test_phones"] = "invalid"
-			continue
-		}
-		if !slices.Contains(phones, n) {
-			phones = append(phones, n)
-		}
-	}
-	if len(phones) > 10 {
-		fields["test_phones"] = "too_many"
+	phones := normalizePhones(in.TestPhones, "test_phones", fields)
+	alertPhones := normalizePhones(in.AlertPhones, "alert_phones", fields)
+	if len(alertPhones) > 3 {
+		fields["alert_phones"] = "too_many"
 	}
 	if in.Mode == ModeTest && len(phones) == 0 && fields["test_phones"] == "" {
 		fields["test_phones"] = "required"
@@ -215,16 +221,18 @@ func (s *Store) UpdateSettings(ctx context.Context, tenantID int64, in SettingsI
 	if err := validation.Check(fields); err != nil {
 		return SettingsInput{}, err
 	}
-	in.TestPhones, in.FAQ = phones, faq
+	in.TestPhones, in.AlertPhones, in.FAQ = phones, alertPhones, faq
 	rawFAQ, err := json.Marshal(faq)
 	if err != nil {
 		return SettingsInput{}, err
 	}
 	_, err = s.pool.Exec(ctx,
 		`UPDATE tenant_settings SET bot_mode = $2, test_phones = $3, welcome_text = $4, faq = $5,
-		        accept_text = $6, reject_text = $7, human_pause_hours = $8, conversation_ttl_minutes = $9
+		        accept_text = $6, reject_text = $7, human_pause_hours = $8, conversation_ttl_minutes = $9,
+		        alert_phones = $10
 		  WHERE tenant_id = $1`,
-		tenantID, in.Mode, in.TestPhones, in.Welcome, rawFAQ, in.AcceptText, in.RejectText, in.HumanPauseHours, in.TTLMinutes)
+		tenantID, in.Mode, in.TestPhones, in.Welcome, rawFAQ, in.AcceptText, in.RejectText, in.HumanPauseHours, in.TTLMinutes,
+		in.AlertPhones)
 	if err != nil {
 		return SettingsInput{}, err
 	}
@@ -233,6 +241,29 @@ func (s *Store) UpdateSettings(ctx context.Context, tenantID int64, in SettingsI
 		return SettingsInput{}, err
 	}
 	return st.Input(), nil
+}
+
+// normalizePhones cleans a list of numbers, dropping blanks and repeats. A
+// bad number or more than ten marks field in errs.
+func normalizePhones(raw []string, field string, errs map[string]string) []string {
+	phones := make([]string, 0, len(raw))
+	for _, p := range raw {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		n, ok := NormalizePhone(p)
+		if !ok {
+			errs[field] = "invalid"
+			continue
+		}
+		if !slices.Contains(phones, n) {
+			phones = append(phones, n)
+		}
+	}
+	if len(phones) > 10 {
+		errs[field] = "too_many"
+	}
+	return phones
 }
 
 // NormalizePhone turns a number as people write it in Sudan ("0912 345 678",

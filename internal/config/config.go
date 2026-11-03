@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,8 @@ type Config struct {
 	DatabaseURL string
 	// WebDir holds the built web UI. Empty or missing means the API serves no UI.
 	WebDir string
+	// PublicURL is where centers open the dashboard; alerts link to it.
+	PublicURL string
 	// FilesDir stores uploaded files: students' ID documents and receipts.
 	FilesDir string
 	// AutoMigrate applies migrations on startup.
@@ -55,6 +58,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DatabaseURL: p.str("DATABASE_URL", ""),
 		WebDir:      p.str("MARKAZ_WEB_DIR", "web/dist"),
 		FilesDir:    p.str("MARKAZ_FILES_DIR", "data/files"),
+		PublicURL:   strings.TrimRight(p.str("MARKAZ_PUBLIC_URL", "http://localhost:8080"), "/"),
 		SessionTTL:  p.duration("MARKAZ_SESSION_TTL", 30*24*time.Hour),
 		InstanceID:  p.str("MARKAZ_INSTANCE_ID", fmt.Sprintf("%s-%d", host, os.Getpid())),
 		WA: WA{
