@@ -1,0 +1,153 @@
+// Command markaz runs the platform: the API, the WhatsApp connections and the
+// background jobs, in one process for now.
+//
+//	markaz serve     start the server (default)
+//	markaz migrate   apply database migrations and exit
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver whatsmeow uses
+	"go.mau.fi/whatsmeow/store/sqlstore"
+
+	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/config"
+	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
+	"github.com/TajAlasfiyaa/markaz/internal/jobs"
+	"github.com/TajAlasfiyaa/markaz/internal/platform/db"
+	"github.com/TajAlasfiyaa/markaz/internal/wa"
+)
+
+func main() {
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "config:", err)
+		os.Exit(2)
+	}
+	log := newLogger(cfg)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	switch cmd {
+	case "serve":
+		err = serve(ctx, cfg, log)
+	case "migrate":
+		err = migrate(ctx, cfg)
+	default:
+		err = fmt.Errorf("unknown command %q (want serve or migrate)", cmd)
+	}
+	if err != nil {
+		log.Error("exit", "err", err)
+		os.Exit(1)
+	}
+}
+
+func newLogger(cfg config.Config) *slog.Logger {
+	if cfg.IsDev() {
+		return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+	return slog.New(slog.NewJSONHandler(os.Stderr, nil))
+}
+
+func migrate(ctx context.Context, cfg config.Config) error {
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	return migrateAll(ctx, pool)
+}
+
+func migrateAll(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	return jobs.Migrate(ctx, pool)
+}
+
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if cfg.AutoMigrate {
+		if err := migrateAll(ctx, pool); err != nil {
+			return err
+		}
+	}
+
+	accounts := account.NewStore(pool)
+	devices := wa.NewDeviceStore(pool)
+
+	waDSN, err := db.WithSearchPath(cfg.DatabaseURL, db.WhatsmeowSchema)
+	if err != nil {
+		return err
+	}
+	container, err := sqlstore.New(ctx, "pgx", waDSN, nil)
+	if err != nil {
+		return fmt.Errorf("whatsmeow store: %w", err)
+	}
+	defer container.Close()
+
+	manager := wa.NewManager(cfg.WA, cfg.InstanceID, devices, container, wa.LogHandler{Log: log}, log)
+	if err := manager.Start(ctx); err != nil {
+		return err
+	}
+	defer manager.Close()
+
+	jobClient, err := jobs.NewClient(pool, jobs.Deps{Accounts: accounts, Devices: devices, Log: log})
+	if err != nil {
+		return fmt.Errorf("jobs: %w", err)
+	}
+	if err := jobClient.Start(ctx); err != nil {
+		return fmt.Errorf("start jobs: %w", err)
+	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = jobClient.Stop(stopCtx)
+	}()
+
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Devices: devices, Pairer: manager, DB: pool, Log: log}
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           api.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		// No WriteTimeout: the pairing endpoint streams for minutes.
+	}
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.Env)
+		errc <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

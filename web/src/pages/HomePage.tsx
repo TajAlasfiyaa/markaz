@@ -1,0 +1,42 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { Card } from '../components/ui.tsx'
+import { api, type Device } from '../lib/api.ts'
+import { useMe } from '../lib/auth.ts'
+
+export function HomePage() {
+  const me = useMe()
+  const devices = useQuery({ queryKey: ['devices'], queryFn: () => api<{ devices: Device[] }>('/devices') })
+  const list = devices.data?.devices ?? []
+  const connected = list.filter((d) => d.status === 'connected').length
+
+  return (
+    <>
+      <div>
+        <h1 className="text-2xl font-semibold">أهلاً، {me.data?.tenant_name}</h1>
+        <p className="text-stone-600">ملخص حالة البوت.</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card>
+          <p className="text-sm text-stone-500">أرقام متصلة</p>
+          <p className="mt-1 text-3xl font-semibold">
+            {devices.isPending ? '…' : `${connected} من ${list.length}`}
+          </p>
+          <Link to="/devices" className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline">
+            إدارة الأرقام
+          </Link>
+        </Card>
+        <Card>
+          <p className="text-sm text-stone-500">طلبات بانتظار المراجعة</p>
+          <p className="mt-1 text-3xl font-semibold text-stone-300">—</p>
+          <p className="mt-3 text-sm text-stone-400">قريباً</p>
+        </Card>
+        <Card>
+          <p className="text-sm text-stone-500">الرسائل المجدولة الجاية</p>
+          <p className="mt-1 text-3xl font-semibold text-stone-300">—</p>
+          <p className="mt-3 text-sm text-stone-400">قريباً</p>
+        </Card>
+      </div>
+    </>
+  )
+}
