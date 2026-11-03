@@ -74,16 +74,51 @@ func NewManager(cfg config.WA, owner string, devices *DeviceStore, container *sq
 // Start connects every linked number this process can lease. A number that
 // fails to connect is logged and skipped so the others still come up.
 func (m *Manager) Start(ctx context.Context) error {
+	if err := m.connectLinked(ctx); err != nil {
+		return err
+	}
+	go m.reconnectLoop(ctx)
+	return nil
+}
+
+// connectLinked connects every linked number this process does not hold yet.
+func (m *Manager) connectLinked(ctx context.Context) error {
 	linked, err := m.devices.Linked(ctx)
 	if err != nil {
 		return fmt.Errorf("list linked devices: %w", err)
 	}
 	for _, d := range linked {
-		if err := m.connect(ctx, d); err != nil {
+		if m.session(d.ID) != nil {
+			continue
+		}
+		err := m.connect(ctx, d)
+		switch {
+		case errors.Is(err, ErrLeaseHeld):
+			// Another process holds it, or a crashed one whose lease has not
+			// expired yet; the next pass tries again.
+			m.log.Debug("device held elsewhere", "device", d.ID)
+		case err != nil:
 			m.log.Warn("device not connected", "device", d.ID, "err", err)
 		}
 	}
 	return nil
+}
+
+// reconnectLoop picks up numbers whose lease freed up: after a crash, a lost
+// lease, or a dropped connection.
+func (m *Manager) reconnectLoop(ctx context.Context) {
+	t := time.NewTicker(m.cfg.LeaseTTL)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := m.connectLinked(ctx); err != nil {
+				m.log.Warn("reconnect linked devices", "err", err)
+			}
+		}
+	}
 }
 
 // Close disconnects every number and releases the leases.
@@ -183,7 +218,9 @@ func (m *Manager) Pair(ctx context.Context, tenantID, deviceID int64) (<-chan Pa
 					if err := m.devices.SetPaired(bg, d.ID, jid.String(), m.cfg.PairCooldown); err != nil {
 						m.log.Error("save paired device", "device", d.ID, "err", err)
 					}
+					now := time.Now()
 					s.device.JID = jid.String()
+					s.device.PairedAt = &now
 					m.log.Info("number linked", "device", d.ID, "tenant", tenantID)
 					send(PairUpdate{Kind: "success"})
 					return
@@ -355,6 +392,14 @@ func (m *Manager) onMessage(ctx context.Context, s *session, e *events.Message) 
 	}
 	log := m.log.With("device", s.device.ID, "message", info.ID)
 
+	// After a reconnect WhatsApp delivers what arrived while we were away,
+	// and right after pairing it replays the phone's recent chats. Recent
+	// messages still get an answer; older ones, and anything from before the
+	// number was linked, are left to a person.
+	if isStale(info.Timestamp, time.Now(), m.cfg.OfflineWindow, s.device.PairedAt) {
+		return
+	}
+
 	if info.IsFromMe {
 		bot, err := m.devices.IsBotMessage(ctx, s.device.ID, info.ID)
 		if err != nil {
@@ -367,11 +412,6 @@ func (m *Manager) onMessage(ctx context.Context, s *session, e *events.Message) 
 		return
 	}
 
-	// After a reconnect WhatsApp delivers what arrived while we were away.
-	// Recent messages still get an answer; older ones are left to a person.
-	if time.Since(info.Timestamp) > m.cfg.OfflineWindow {
-		return
-	}
 	fresh, err := m.devices.MarkProcessed(ctx, s.device.ID, info.ID)
 	if err != nil {
 		log.Warn("mark processed", "err", err)
@@ -381,4 +421,13 @@ func (m *Manager) onMessage(ctx context.Context, s *session, e *events.Message) 
 		return
 	}
 	m.handler.HandleInbound(ctx, inboundFrom(s.device, e))
+}
+
+// isStale reports whether a message sent at sent is too old to act on: older
+// than the offline window, or sent before the number was paired.
+func isStale(sent, now time.Time, window time.Duration, pairedAt *time.Time) bool {
+	if now.Sub(sent) > window {
+		return true
+	}
+	return pairedAt != nil && sent.Before(*pairedAt)
 }
