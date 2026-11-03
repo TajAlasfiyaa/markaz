@@ -28,6 +28,7 @@ import (
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
 	"github.com/TajAlasfiyaa/markaz/internal/jobs"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/db"
+	"github.com/TajAlasfiyaa/markaz/internal/registrations"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
 
@@ -99,6 +100,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	devices := wa.NewDeviceStore(pool)
 	cat := catalog.NewStore(pool)
 	botStore := bot.NewStore(pool)
+	regs := registrations.NewStore(pool, botStore)
+	fileStore := files.NewStore(pool, cfg.FilesDir)
 
 	waDSN, err := db.WithSearchPath(cfg.DatabaseURL, db.WhatsmeowSchema)
 	if err != nil {
@@ -110,7 +113,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	defer container.Close()
 
-	registrationBot := bot.New(botStore, cat, files.NewStore(pool, cfg.FilesDir), log)
+	registrationBot := bot.New(botStore, cat, fileStore, log)
 	manager := wa.NewManager(cfg.WA, cfg.InstanceID, devices, container, registrationBot, log)
 	// Before Start, so no message arrives while the bot cannot answer.
 	registrationBot.SetMessenger(manager)
@@ -119,10 +122,13 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	defer manager.Close()
 
-	jobClient, err := jobs.NewClient(pool, jobs.Deps{Accounts: accounts, Devices: devices, Log: log})
+	jobClient, err := jobs.NewClient(pool, jobs.Deps{
+		Accounts: accounts, Devices: devices, Registrations: regs, Sender: manager, Log: log,
+	})
 	if err != nil {
 		return fmt.Errorf("jobs: %w", err)
 	}
+	regs.SetJobs(jobClient)
 	if err := jobClient.Start(ctx); err != nil {
 		return fmt.Errorf("start jobs: %w", err)
 	}
@@ -132,7 +138,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = jobClient.Stop(stopCtx)
 	}()
 
-	api := &httpapi.Server{Config: cfg, Accounts: accounts, Catalog: cat, Bot: botStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),

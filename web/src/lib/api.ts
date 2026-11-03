@@ -83,3 +83,29 @@ export type BotSettings = {
   test_phones: string[]
   welcome_text: string
 }
+
+export type RegistrationStatus = 'pending_review' | 'approved' | 'rejected'
+
+export type RegistrationSummary = {
+  id: number
+  number: number
+  status: RegistrationStatus
+  course_id: number
+  course_title: string
+  name: string
+  phone: string
+  price_shown: string
+  amount_sdg: string
+  created_at: string
+  duplicate_receipt: boolean
+}
+
+export type UploadedFile = { id: number; content_type: string; duplicate: boolean }
+
+export type Registration = RegistrationSummary & {
+  answers: { key: string; label: string; type: string; text?: string; file?: UploadedFile }[] | null
+  receipts: UploadedFile[] | null
+  reject_reason: string
+  reviewed_at: string | null
+  reviewed_by: string
+}

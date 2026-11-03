@@ -10,6 +10,10 @@ export function HomePage() {
   const devices = useQuery({ queryKey: ['devices'], queryFn: () => api<{ devices: Device[] }>('/devices') })
   const list = devices.data?.devices ?? []
   const connected = list.filter((d) => d.status === 'connected').length
+  const pending = useQuery({
+    queryKey: ['registrations', 'status=pending_review&course=&q='],
+    queryFn: () => api<{ counts: { pending_review: number } }>('/registrations?status=pending_review&course=&q='),
+  })
 
   return (
     <>
@@ -29,8 +33,10 @@ export function HomePage() {
         </Card>
         <Card>
           <p className="text-sm text-stone-500">طلبات بانتظار المراجعة</p>
-          <p className="mt-1 text-3xl font-semibold text-stone-300">—</p>
-          <p className="mt-3 text-sm text-stone-400">قريباً</p>
+          <p className="mt-1 text-3xl font-semibold">{pending.data ? pending.data.counts.pending_review : '…'}</p>
+          <Link to="/registrations" className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline">
+            مراجعة الطلبات
+          </Link>
         </Card>
         <Card>
           <p className="text-sm text-stone-500">الرسائل المجدولة الجاية</p>

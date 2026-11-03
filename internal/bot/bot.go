@@ -244,7 +244,17 @@ func (t *turn) run() error {
 		if err != nil {
 			return err
 		}
-		return t.say(pendingText(r.Number))
+		if r.Status == "pending_review" {
+			return t.say(pendingText(r.Number))
+		}
+		// Decided: the student already got the answer, so this is a new visit.
+		if err := t.reset(); err != nil {
+			return err
+		}
+		if err := t.say(welcomeText(t.st)); err != nil {
+			return err
+		}
+		return t.showMenu(false)
 	}
 	return fmt.Errorf("unknown conversation state %q", t.c.State)
 }
@@ -410,7 +420,7 @@ func (t *turn) startRegistration(courseID int64) error {
 	if !ok {
 		return t.say(priceProblem)
 	}
-	fields, err := t.b.store.fields(t.ctx, t.msg.TenantID)
+	fields, err := t.b.store.Fields(t.ctx, t.msg.TenantID)
 	if err != nil {
 		return err
 	}
@@ -432,7 +442,7 @@ func (t *turn) askField(fields []Field, i int) error {
 
 // collect takes the answer to the field the bot last asked for.
 func (t *turn) collect() error {
-	fields, err := t.b.store.fields(t.ctx, t.msg.TenantID)
+	fields, err := t.b.store.Fields(t.ctx, t.msg.TenantID)
 	if err != nil {
 		return err
 	}

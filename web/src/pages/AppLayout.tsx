@@ -8,7 +8,7 @@ const nav: { label: string; to?: string }[] = [
   { label: 'الرئيسية', to: '/' },
   { label: 'الأرقام', to: '/devices' },
   { label: 'الدورات', to: '/courses' },
-  { label: 'المسجلون' },
+  { label: 'المسجلون', to: '/registrations' },
   { label: 'المحادثات' },
   { label: 'إعداد البوت', to: '/bot' },
   { label: 'الدفع', to: '/payment' },

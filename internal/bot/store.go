@@ -185,7 +185,8 @@ func NormalizePhone(raw string) (string, bool) {
 	return n, len(n) >= 10 && len(n) <= 15 && n[0] != '0'
 }
 
-func (s *Store) fields(ctx context.Context, tenantID int64) ([]Field, error) {
+// Fields lists what a tenant asks students for, in order.
+func (s *Store) Fields(ctx context.Context, tenantID int64) ([]Field, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT key, label, type FROM registration_fields WHERE tenant_id = $1 ORDER BY sort_order, id`, tenantID)
 	if err != nil {

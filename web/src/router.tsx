@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage, SignupPage } from './pages/AuthPages.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { PaymentPage } from './pages/PaymentPage.tsx'
+import { RegistrationsPage } from './pages/RegistrationsPage.tsx'
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -19,6 +20,7 @@ export const router = createBrowserRouter([
       { path: 'devices', element: <DevicesPage /> },
       { path: 'courses', element: <CoursesPage /> },
       { path: 'payment', element: <PaymentPage /> },
+      { path: 'registrations', element: <RegistrationsPage /> },
       { path: 'bot', element: <BotPage /> },
     ],
   },

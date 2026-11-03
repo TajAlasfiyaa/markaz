@@ -7,11 +7,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -87,4 +89,21 @@ func (s *Store) Save(ctx context.Context, tenantID, registrationID int64, kind, 
 		return Saved{}, err
 	}
 	return out, nil
+}
+
+// ErrNotFound means the tenant has no such file.
+var ErrNotFound = errors.New("file not found")
+
+// Path returns where a tenant's file lives on disk, and its content type.
+func (s *Store) Path(ctx context.Context, tenantID, id int64) (string, string, error) {
+	var key, contentType string
+	err := s.pool.QueryRow(ctx,
+		`SELECT storage_key, content_type FROM files WHERE tenant_id = $1 AND id = $2`, tenantID, id).Scan(&key, &contentType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return filepath.Join(s.dir, filepath.FromSlash(key)), contentType, nil
 }

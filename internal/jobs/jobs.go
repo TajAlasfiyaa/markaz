@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/registrations"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
 
@@ -32,17 +34,25 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
+// Sender sends WhatsApp text. *wa.Manager implements it.
+type Sender interface {
+	SendText(ctx context.Context, deviceID int64, to, text string) (string, error)
+}
+
 // Deps are what the workers need.
 type Deps struct {
-	Accounts *account.Store
-	Devices  *wa.DeviceStore
-	Log      *slog.Logger
+	Accounts      *account.Store
+	Devices       *wa.DeviceStore
+	Registrations *registrations.Store
+	Sender        Sender
+	Log           *slog.Logger
 }
 
 // NewClient builds the River client with every worker and periodic job.
 func NewClient(pool *pgxpool.Pool, deps Deps) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &CleanupWorker{deps: deps})
+	river.AddWorker(workers, &NotifyWorker{deps: deps})
 
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		// River logs every poll at debug level; keep its output to info and up.
@@ -78,6 +88,27 @@ func (w *CleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 		return fmt.Errorf("prune message logs: %w", err)
 	}
 	w.deps.Log.Info("cleanup done", "sessions", sessions, "message_ids", messages)
+	return nil
+}
+
+// NotifyWorker tells a student their registration was approved or rejected.
+type NotifyWorker struct {
+	river.WorkerDefaults[registrations.NotifyArgs]
+	deps Deps
+}
+
+func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[registrations.NotifyArgs]) error {
+	msg, err := w.deps.Registrations.DecisionMessage(ctx, job.Args.TenantID, job.Args.RegistrationID)
+	if errors.Is(err, registrations.ErrNoChat) {
+		return river.JobCancel(err) // nobody to tell; retrying will not help
+	}
+	if err != nil {
+		return err
+	}
+	// Retried with backoff while the number is offline.
+	if _, err := w.deps.Sender.SendText(ctx, msg.DeviceID, msg.Chat, msg.Text); err != nil {
+		return fmt.Errorf("send decision: %w", err)
+	}
 	return nil
 }
 

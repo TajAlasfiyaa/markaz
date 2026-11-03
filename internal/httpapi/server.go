@@ -21,6 +21,8 @@ import (
 	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
+	"github.com/TajAlasfiyaa/markaz/internal/files"
+	"github.com/TajAlasfiyaa/markaz/internal/registrations"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
 
@@ -36,14 +38,16 @@ type Pinger interface {
 
 // Server holds the API's dependencies.
 type Server struct {
-	Config   config.Config
-	Accounts *account.Store
-	Catalog  *catalog.Store
-	Bot      *bot.Store
-	Devices  *wa.DeviceStore
-	Pairer   Pairer
-	DB       Pinger
-	Log      *slog.Logger
+	Config        config.Config
+	Accounts      *account.Store
+	Catalog       *catalog.Store
+	Bot           *bot.Store
+	Registrations *registrations.Store
+	Files         *files.Store
+	Devices       *wa.DeviceStore
+	Pairer        Pairer
+	DB            Pinger
+	Log           *slog.Logger
 }
 
 // Handler returns the routed HTTP handler.
@@ -72,6 +76,12 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/courses/{id}", s.handleGetCourse)
 			r.Put("/courses/{id}", s.handleUpdateCourse)
 			r.Delete("/courses/{id}", s.handleDeleteCourse)
+
+			r.Get("/registrations", s.handleListRegistrations)
+			r.Get("/registrations/{id}", s.handleGetRegistration)
+			r.Post("/registrations/{id}/approve", s.handleApproveRegistration)
+			r.Post("/registrations/{id}/reject", s.handleRejectRegistration)
+			r.With(cacheable).Get("/files/{id}", s.handleFile)
 
 			r.Get("/bot", s.handleBotSettings)
 			r.Put("/bot", s.handleUpdateBotSettings)
@@ -138,6 +148,14 @@ func requireJSONBody(next http.Handler) http.Handler {
 func noStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// cacheable lifts noStore for a route that sets its own Cache-Control.
+func cacheable(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Del("Cache-Control")
 		next.ServeHTTP(w, r)
 	})
 }

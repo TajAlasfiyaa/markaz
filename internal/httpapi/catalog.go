@@ -8,7 +8,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
+	"github.com/TajAlasfiyaa/markaz/internal/files"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/validation"
+	"github.com/TajAlasfiyaa/markaz/internal/registrations"
 )
 
 func (s *Server) handleListCourses(w http.ResponseWriter, r *http.Request) {
@@ -173,8 +175,10 @@ func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) b
 		return false
 	case errors.As(err, &verr):
 		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: "invalid", Message: "check the highlighted fields", Fields: verr.Fields})
-	case errors.Is(err, catalog.ErrNotFound):
+	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, registrations.ErrNotFound), errors.Is(err, files.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, registrations.ErrNotPending):
+		writeError(w, http.StatusConflict, "not_pending", "the registration was already decided")
 	case errors.Is(err, catalog.ErrInUse):
 		writeError(w, http.StatusConflict, "in_use", "the course has registrations; close it instead")
 	default:

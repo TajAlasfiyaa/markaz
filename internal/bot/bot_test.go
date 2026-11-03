@@ -167,8 +167,11 @@ func TestRegistrationFlow(t *testing.T) {
 		t.Fatalf("registration: status=%s amount=%s name=%s files=%d", status, amount, name, fileCount)
 	}
 
-	// 0 from anywhere goes back to the menu.
-	expect(t, h.send("0"), "اختار رقم من القائمة")
+	// Once decided, the next message is a fresh visit.
+	if _, err := h.pool.Exec(ctx, `UPDATE registrations SET status = 'approved' WHERE tenant_id = $1`, h.tenant); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, h.send("شكراً"), "أهلاً بيك", "اختار رقم من القائمة")
 }
 
 func TestCancelAndExpiry(t *testing.T) {
