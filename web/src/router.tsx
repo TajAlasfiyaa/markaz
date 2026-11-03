@@ -1,4 +1,8 @@
 import { createBrowserRouter } from 'react-router'
+import { AdminDevicesPage } from './pages/admin/AdminDevicesPage.tsx'
+import { AdminLayout } from './pages/admin/AdminLayout.tsx'
+import { AdminTenantPage } from './pages/admin/AdminTenantPage.tsx'
+import { AdminTenantsPage } from './pages/admin/AdminTenantsPage.tsx'
 import { AppLayout } from './pages/AppLayout.tsx'
 import { BotPage } from './pages/BotPage.tsx'
 import { ConversationsPage } from './pages/ConversationsPage.tsx'
@@ -24,6 +28,15 @@ export const router = createBrowserRouter([
       { path: 'registrations', element: <RegistrationsPage /> },
       { path: 'bot', element: <BotPage /> },
       { path: 'conversations', element: <ConversationsPage /> },
+    ],
+  },
+  {
+    path: '/admin',
+    element: <AdminLayout />,
+    children: [
+      { index: true, element: <AdminTenantsPage /> },
+      { path: 'tenants/:id', element: <AdminTenantPage /> },
+      { path: 'devices', element: <AdminDevicesPage /> },
     ],
   },
   { path: '*', element: <NotFoundPage /> },

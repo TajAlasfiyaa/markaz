@@ -13,4 +13,5 @@
 
 - The `markaz` database in the compose volume `markaz_pgdata` holds a real linked test number (device 1, tenant 1). Never drop that database, reset its schema, or run `docker compose down -v`: relinking means another QR scan and another pairing cooldown, and frequent relinks raise the ban risk. Tests make their own throwaway databases, so they never touch it.
 - Dev login: `dev-owner@example.com` / `dev-password-123` (center "مركز التجربة").
+- Dev platform admin: `admin@example.com` / `dev-admin-ccd072a91de4` (made with `markaz create-admin`). The bot answers only while the center has a running `auto_reply` subscription, granted from the admin panel.
 - Back up the linked number's keys with `docker exec markaz-postgres-1 pg_dump -U markaz markaz > ~/.markaz/dev-backup.sql`. Keep the dump out of the repo; it holds the number's session keys.

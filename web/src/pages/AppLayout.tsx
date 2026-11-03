@@ -32,6 +32,7 @@ export function AppLayout() {
     )
   }
   if (!me.data) return <Navigate to="/login" replace />
+  if (me.data.role === 'superadmin') return <Navigate to="/admin" replace />
 
   const signOut = () => logout.mutate(undefined, { onSuccess: () => navigate('/login', { replace: true }) })
 

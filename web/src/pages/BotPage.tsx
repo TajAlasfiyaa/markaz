@@ -30,6 +30,11 @@ export function BotPage() {
         <p className="text-stone-600">حالة البوت، والرسائل البيرسلها، والبيانات البيطلبها من الطالب.</p>
       </div>
       {(settings.isError || fields.isError) && <Alert tone="error">تعذّر تحميل إعدادات البوت.</Alert>}
+      {settings.data && !settings.data.subscribed && (
+        <Alert tone="warning">
+          اشتراك البوت ما شغال، فالبوت ما بيرد على أي زول حتى لو حالته «شغال». تواصل معنا عشان نفعّل الاشتراك.
+        </Alert>
+      )}
       {settings.data && <SettingsForm settings={settings.data} />}
       {fields.data && <FieldsCard fields={fields.data.fields} />}
     </>
@@ -38,7 +43,14 @@ export function BotPage() {
 
 type FormState = Omit<
   BotSettings,
-  'test_phones' | 'alert_phones' | 'owner_phone' | 'preview' | 'human_pause_hours' | 'conversation_ttl_minutes'
+  | 'test_phones'
+  | 'alert_phones'
+  | 'owner_phone'
+  | 'preview'
+  | 'human_pause_hours'
+  | 'conversation_ttl_minutes'
+  | 'subscribed'
+  | 'subscription_until'
 > & {
   phones: string
   alerts: string

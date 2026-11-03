@@ -90,6 +90,8 @@ export type BotSettings = {
   human_pause_hours: number
   conversation_ttl_minutes: number
   preview: string
+  subscribed: boolean
+  subscription_until: string | null
 }
 
 export type RegistrationField = { key: string; label: string; type: 'text' | 'image' | 'file' }
@@ -127,4 +129,36 @@ export type PausedChat = {
   reason: 'asked_human' | 'staff_replied'
   paused_until: string
   updated_at: string
+}
+
+export type TenantStatus = 'pending' | 'active' | 'suspended'
+
+export type AdminTenant = {
+  id: number
+  name: string
+  owner_phone: string
+  owner_email: string
+  status: TenantStatus
+  created_at: string
+  devices: number
+  connected: number
+  bot_mode: BotSettings['mode']
+  auto_reply_until: string | null
+}
+
+export type AdminDevice = {
+  id: number
+  tenant_id: number
+  tenant_name: string
+  role: Device['role']
+  jid: string
+  status: Device['status']
+  last_seen_at: string | null
+  paired_at: string | null
+}
+
+export type AdminTenantDetail = AdminTenant & {
+  entitlements: { id: number; module: string; starts_at: string; expires_at: string; created_at: string }[]
+  device_list: AdminDevice[]
+  audit: { action: string; actor: string; details: Record<string, unknown>; created_at: string }[]
 }

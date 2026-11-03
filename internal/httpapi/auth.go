@@ -141,6 +141,31 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 	})
 }
 
+// requireTenant admits users who belong to a center. Platform admins have
+// none, so they cannot reach center pages by accident.
+func requireTenant(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if userFrom(r.Context()).TenantID == 0 {
+			writeError(w, http.StatusForbidden, "forbidden", "center accounts only")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireRole admits users with the given role.
+func requireRole(role string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if userFrom(r.Context()).Role != role {
+				writeError(w, http.StatusForbidden, "forbidden", "not allowed")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
 	s.Log.Error("request failed", "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "something went wrong")

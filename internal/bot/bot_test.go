@@ -85,6 +85,10 @@ func newHarness(t *testing.T) *harness {
 	if _, err := h.bot.store.UpdateSettings(ctx, h.tenant, SettingsInput{Mode: ModeOn}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO entitlements (tenant_id, module, starts_at, expires_at)
+		VALUES ($1, 'auto_reply', now() - interval '1 day', now() + interval '30 days')`, h.tenant); err != nil {
+		t.Fatal(err)
+	}
 	return h
 }
 
@@ -302,4 +306,27 @@ func TestNinthCourse(t *testing.T) {
 
 func docMessage(mimetype string) wa.Inbound {
 	return wa.Inbound{Media: "document", Mimetype: mimetype}
+}
+
+func TestNeedsSubscription(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.pool.Exec(ctx, `UPDATE entitlements SET expires_at = now() - interval '1 hour', starts_at = now() - interval '2 days'
+		WHERE tenant_id = $1`, h.tenant); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.send("hi"); got != "" {
+		t.Fatalf("bot answered after the subscription ended: %q", got)
+	}
+	if _, err := h.pool.Exec(ctx, `INSERT INTO entitlements (tenant_id, module, starts_at, expires_at)
+		VALUES ($1, 'auto_reply', now() - interval '1 minute', now() + interval '1 day')`, h.tenant); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, h.send("hi"), "أهلاً بيك")
+	if _, err := h.pool.Exec(ctx, `UPDATE tenants SET status = 'suspended' WHERE id = $1`, h.tenant); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.send("hi"); got != "" {
+		t.Fatalf("bot answered for a suspended center: %q", got)
+	}
 }

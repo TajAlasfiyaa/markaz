@@ -53,6 +53,10 @@ type Settings struct {
 	// AlertPhones get WhatsApp alerts. When empty, OwnerPhone does.
 	AlertPhones []string
 	OwnerPhone  string
+	// Subscribed is true while the center is active and its bot
+	// subscription runs; until then the bot answers nobody.
+	Subscribed        bool
+	SubscriptionUntil *time.Time
 }
 
 // AlertTargets returns the numbers that get alerts, in WhatsApp's form.
@@ -71,6 +75,7 @@ func (st Settings) AlertTargets() []string {
 func (st Settings) Input() SettingsInput {
 	return SettingsInput{
 		Mode: st.Mode, TestPhones: st.TestPhones, AlertPhones: st.AlertPhones, OwnerPhone: st.OwnerPhone,
+		Subscribed: st.Subscribed, SubscriptionUntil: st.SubscriptionUntil,
 		Welcome: st.Welcome, FAQ: st.FAQ,
 		AcceptText: st.AcceptText, RejectText: st.RejectText,
 		HumanPauseHours: int(st.HumanPause / time.Hour), TTLMinutes: int(st.TTL / time.Minute),
@@ -127,13 +132,17 @@ func (s *Store) Settings(ctx context.Context, tenantID int64) (Settings, error) 
 	var st Settings
 	var faq []byte
 	var pauseHours, ttlMinutes int
+	var subscribed *bool // NULL when no subscription was ever granted
 	err := s.pool.QueryRow(ctx,
 		`SELECT t.name, ts.welcome_text, ts.faq, ts.human_pause_hours, ts.conversation_ttl_minutes, ts.bot_mode, ts.test_phones,
-		        ts.accept_text, ts.reject_text, ts.alert_phones, t.owner_phone
+		        ts.accept_text, ts.reject_text, ts.alert_phones, t.owner_phone,
+		        t.status = 'active' AND sub.until > now(), sub.until
 		   FROM tenants t JOIN tenant_settings ts ON ts.tenant_id = t.id
+		   LEFT JOIN LATERAL (SELECT max(expires_at) AS until FROM entitlements
+		                       WHERE tenant_id = t.id AND module = 'auto_reply' AND starts_at <= now()) sub ON true
 		  WHERE t.id = $1`, tenantID).
 		Scan(&st.CenterName, &st.Welcome, &faq, &pauseHours, &ttlMinutes, &st.Mode, &st.TestPhones,
-			&st.AcceptText, &st.RejectText, &st.AlertPhones, &st.OwnerPhone)
+			&st.AcceptText, &st.RejectText, &st.AlertPhones, &st.OwnerPhone, &subscribed, &st.SubscriptionUntil)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -142,6 +151,7 @@ func (s *Store) Settings(ctx context.Context, tenantID int64) (Settings, error) 
 	}
 	st.HumanPause = time.Duration(pauseHours) * time.Hour
 	st.TTL = time.Duration(ttlMinutes) * time.Minute
+	st.Subscribed = subscribed != nil && *subscribed
 	return st, nil
 }
 
@@ -158,8 +168,10 @@ type SettingsInput struct {
 	TTLMinutes      int      `json:"conversation_ttl_minutes"`
 	// Output only: the bot's first reply as a student sees it, and the
 	// signup number alerts fall back to.
-	Preview    string `json:"preview"`
-	OwnerPhone string `json:"owner_phone"`
+	Preview           string     `json:"preview"`
+	OwnerPhone        string     `json:"owner_phone"`
+	Subscribed        bool       `json:"subscribed"`
+	SubscriptionUntil *time.Time `json:"subscription_until"`
 }
 
 // Limits on what a center can configure.

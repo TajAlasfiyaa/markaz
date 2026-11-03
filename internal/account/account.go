@@ -216,3 +216,37 @@ func hashToken(token string) []byte {
 	sum := sha256.Sum256([]byte(token))
 	return sum[:]
 }
+
+// Role values.
+const (
+	RoleOwner      = "owner"
+	RoleSuperadmin = "superadmin"
+)
+
+// CreateAdmin adds a platform admin, who belongs to no tenant.
+func (s *Store) CreateAdmin(ctx context.Context, email, password string) (User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	fields := map[string]string{}
+	if _, err := mail.ParseAddress(email); err != nil {
+		fields["email"] = "invalid"
+	}
+	if utf8.RuneCountInString(password) < 12 {
+		fields["password"] = "at least 12 characters"
+	}
+	if len(fields) > 0 {
+		return User{}, &ValidationError{Fields: fields}
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return User{}, err
+	}
+	u := User{Email: email, Role: RoleSuperadmin}
+	err = s.pool.QueryRow(ctx,
+		`INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'superadmin') RETURNING id`,
+		email, string(hash)).Scan(&u.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_key" {
+		return User{}, ErrEmailTaken
+	}
+	return u, err
+}

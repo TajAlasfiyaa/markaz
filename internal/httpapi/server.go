@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/admin"
 	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
@@ -40,6 +41,7 @@ type Pinger interface {
 type Server struct {
 	Config        config.Config
 	Accounts      *account.Store
+	Admin         *admin.Store
 	Catalog       *catalog.Store
 	Bot           *bot.Store
 	Registrations *registrations.Store
@@ -64,9 +66,21 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/logout", s.handleLogout)
 
+		r.With(s.requireUser).Get("/me", s.handleMe)
+
+		r.Route("/admin", func(r chi.Router) {
+			r.Use(s.requireUser, requireRole(account.RoleSuperadmin))
+			r.Get("/tenants", s.handleAdminTenants)
+			r.Get("/tenants/{id}", s.handleAdminTenant)
+			r.Post("/tenants/{id}/status", s.handleAdminSetStatus)
+			r.Post("/tenants/{id}/grant", s.handleAdminGrant)
+			r.Put("/tenants/{id}/owner-phone", s.handleAdminOwnerPhone)
+			r.Get("/devices", s.handleAdminDevices)
+		})
+
+		// Everything below acts on the signed-in user's own center.
 		r.Group(func(r chi.Router) {
-			r.Use(s.requireUser)
-			r.Get("/me", s.handleMe)
+			r.Use(s.requireUser, requireTenant)
 			r.Get("/devices", s.handleListDevices)
 			r.Post("/devices", s.handleCreateDevice)
 			r.Get("/devices/{id}/pair", s.handlePairDevice)

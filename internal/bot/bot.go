@@ -203,6 +203,9 @@ func (b *Bot) handle(msg wa.Inbound) {
 
 // answers reports whether the bot replies to phone under st's mode.
 func answers(st Settings, phone string) bool {
+	if !st.Subscribed {
+		return false
+	}
 	// The center's own alert numbers are staff, not students.
 	if phone != "" && slices.Contains(st.AlertTargets(), phone) {
 		return false

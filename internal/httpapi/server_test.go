@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/admin"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
@@ -55,6 +56,7 @@ func TestAuthAndDevices(t *testing.T) {
 	api := &httpapi.Server{
 		Config:   config.Config{Env: "dev", SessionTTL: time.Hour},
 		Accounts: account.NewStore(pool),
+		Admin:    admin.NewStore(pool),
 		Catalog:  catalog.NewStore(pool),
 		Devices:  wa.NewDeviceStore(pool),
 		Pairer:   noPairer{},
@@ -133,6 +135,11 @@ func TestAuthAndDevices(t *testing.T) {
 		t.Fatalf("payment settings: %d %v", code, body)
 	}
 
+	// A center owner cannot reach the admin pages.
+	if code, _ := c.do("GET", "/api/admin/tenants", ""); code != http.StatusForbidden {
+		t.Fatalf("owner on admin route: %d", code)
+	}
+
 	if code, _ := c.do("POST", "/api/auth/logout", "{}"); code != http.StatusNoContent {
 		t.Fatalf("logout: %d", code)
 	}
@@ -146,6 +153,21 @@ func TestAuthAndDevices(t *testing.T) {
 	}
 	if code, _ := c.do("POST", "/api/auth/login", `{"email":"NOUR@example.com","password":"a-long-password"}`); code != http.StatusOK {
 		t.Fatalf("login: %d", code)
+	}
+
+	// A platform admin reaches the admin pages and none of a center's.
+	if _, err := api.Accounts.CreateAdmin(context.Background(), "root@example.com", "a-very-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := c.do("POST", "/api/auth/login", `{"email":"root@example.com","password":"a-very-long-password"}`); code != http.StatusOK {
+		t.Fatalf("admin login: %d", code)
+	}
+	code, body = c.do("GET", "/api/admin/tenants", "")
+	if tenants, _ := body["tenants"].([]any); code != http.StatusOK || len(tenants) != 1 {
+		t.Fatalf("admin tenants: %d %v", code, body)
+	}
+	if code, _ := c.do("GET", "/api/devices", ""); code != http.StatusForbidden {
+		t.Fatalf("admin on a center route: %d", code)
 	}
 }
 

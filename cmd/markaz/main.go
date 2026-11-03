@@ -1,8 +1,11 @@
 // Command markaz runs the platform: the API, the WhatsApp connections and the
 // background jobs, in one process for now.
 //
-//	markaz serve     start the server (default)
-//	markaz migrate   apply database migrations and exit
+//	markaz serve                start the server (default)
+//	markaz migrate              apply database migrations and exit
+//	markaz create-admin EMAIL   add a platform admin; the password comes
+//	                            from MARKAZ_ADMIN_PASSWORD, kept out of
+//	                            shell history
 package main
 
 import (
@@ -21,6 +24,7 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
+	"github.com/TajAlasfiyaa/markaz/internal/admin"
 	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
@@ -52,8 +56,10 @@ func main() {
 		err = serve(ctx, cfg, log)
 	case "migrate":
 		err = migrate(ctx, cfg)
+	case "create-admin":
+		err = createAdmin(ctx, cfg, os.Args[2:])
 	default:
-		err = fmt.Errorf("unknown command %q (want serve or migrate)", cmd)
+		err = fmt.Errorf("unknown command %q (want serve, migrate or create-admin)", cmd)
 	}
 	if err != nil {
 		log.Error("exit", "err", err)
@@ -75,6 +81,27 @@ func migrate(ctx context.Context, cfg config.Config) error {
 	}
 	defer pool.Close()
 	return migrateAll(ctx, pool)
+}
+
+func createAdmin(ctx context.Context, cfg config.Config, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: markaz create-admin EMAIL (password in MARKAZ_ADMIN_PASSWORD)")
+	}
+	password := os.Getenv("MARKAZ_ADMIN_PASSWORD")
+	if password == "" {
+		return errors.New("set MARKAZ_ADMIN_PASSWORD to the new admin's password")
+	}
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	u, err := account.NewStore(pool).CreateAdmin(ctx, args[0], password)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("admin %s created (id %d)\n", u.Email, u.ID)
+	return nil
 }
 
 func migrateAll(ctx context.Context, pool *pgxpool.Pool) error {
@@ -140,7 +167,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = jobClient.Stop(stopCtx)
 	}()
 
-	api := &httpapi.Server{Config: cfg, Accounts: accounts, Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Admin: admin.NewStore(pool), Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),
