@@ -25,6 +25,7 @@ import (
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
 	"github.com/TajAlasfiyaa/markaz/internal/admin"
+	"github.com/TajAlasfiyaa/markaz/internal/billing"
 	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
@@ -167,7 +168,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = jobClient.Stop(stopCtx)
 	}()
 
-	api := &httpapi.Server{Config: cfg, Accounts: accounts, Admin: admin.NewStore(pool), Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Admin: admin.NewStore(pool), Billing: billing.NewStore(pool, fileStore), Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),

@@ -12,7 +12,7 @@ const nav: { label: string; to?: string }[] = [
   { label: 'المحادثات', to: '/conversations' },
   { label: 'إعداد البوت', to: '/bot' },
   { label: 'الدفع', to: '/payment' },
-  { label: 'الاشتراك' },
+  { label: 'الاشتراك', to: '/subscription' },
 ]
 
 export function AppLayout() {

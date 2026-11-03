@@ -201,27 +201,38 @@ func (s *Store) Grant(ctx context.Context, adminID, tenantID int64, module strin
 		return Entitlement{}, err
 	}
 	var e Entitlement
-	now := s.now()
 	err := s.change(ctx, adminID, tenantID, "entitlement.grant", map[string]any{"module": module, "days": days}, func(tx pgx.Tx) (int64, error) {
-		// Lock the tenant so two grants at once both extend, not overlap.
-		var locked bool
-		err := tx.QueryRow(ctx, `SELECT true FROM tenants WHERE id = $1 FOR UPDATE`, tenantID).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
+		var err error
+		e, err = s.grantTx(ctx, tx, tenantID, module, days)
+		if errors.Is(err, ErrNotFound) {
 			return 0, nil
 		}
-		if err != nil {
-			return 0, err
-		}
-		err = tx.QueryRow(ctx,
-			`WITH current AS (
-			     SELECT greatest($3::timestamptz, coalesce(max(expires_at), $3)) AS start
-			       FROM entitlements WHERE tenant_id = $1 AND module = $2)
-			 INSERT INTO entitlements (tenant_id, module, starts_at, expires_at)
-			 SELECT $1, $2, start, start + make_interval(days => $4) FROM current
-			 RETURNING id, module, starts_at, expires_at, created_at`,
-			tenantID, module, now, days).Scan(&e.ID, &e.Module, &e.StartsAt, &e.ExpiresAt, &e.CreatedAt)
 		return 1, err
 	})
+	return e, err
+}
+
+// grantTx extends module by days inside tx, returning ErrNotFound when the
+// tenant does not exist.
+func (s *Store) grantTx(ctx context.Context, tx pgx.Tx, tenantID int64, module string, days int) (Entitlement, error) {
+	// Lock the tenant so two grants at once both extend, not overlap.
+	var locked bool
+	err := tx.QueryRow(ctx, `SELECT true FROM tenants WHERE id = $1 FOR UPDATE`, tenantID).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entitlement{}, ErrNotFound
+	}
+	if err != nil {
+		return Entitlement{}, err
+	}
+	var e Entitlement
+	err = tx.QueryRow(ctx,
+		`WITH current AS (
+		     SELECT greatest($3::timestamptz, coalesce(max(expires_at), $3)) AS start
+		       FROM entitlements WHERE tenant_id = $1 AND module = $2)
+		 INSERT INTO entitlements (tenant_id, module, starts_at, expires_at)
+		 SELECT $1, $2, start, start + make_interval(days => $4) FROM current
+		 RETURNING id, module, starts_at, expires_at, created_at`,
+		tenantID, module, s.now(), days).Scan(&e.ID, &e.Module, &e.StartsAt, &e.ExpiresAt, &e.CreatedAt)
 	return e, err
 }
 
@@ -253,9 +264,21 @@ func (s *Store) change(ctx context.Context, adminID, tenantID int64, action stri
 		if n == 0 {
 			return ErrNotFound
 		}
-		_, err = tx.Exec(ctx,
-			`INSERT INTO audit_log (tenant_id, user_id, action, target_type, target_id, details)
-			 VALUES ($1, $2, $3, 'tenant', $1, $4)`, tenantID, adminID, action, raw)
-		return err
+		return auditRaw(ctx, tx, adminID, tenantID, action, raw)
 	})
+}
+
+func audit(ctx context.Context, tx pgx.Tx, adminID, tenantID int64, action string, details map[string]any) error {
+	raw, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	return auditRaw(ctx, tx, adminID, tenantID, action, raw)
+}
+
+func auditRaw(ctx context.Context, tx pgx.Tx, adminID, tenantID int64, action string, raw []byte) error {
+	_, err := tx.Exec(ctx,
+		`INSERT INTO audit_log (tenant_id, user_id, action, target_type, target_id, details)
+		 VALUES ($1, $2, $3, 'tenant', $1, $4)`, tenantID, adminID, action, raw)
+	return err
 }

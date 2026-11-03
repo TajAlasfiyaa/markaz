@@ -19,6 +19,7 @@ import (
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
 	"github.com/TajAlasfiyaa/markaz/internal/admin"
+	"github.com/TajAlasfiyaa/markaz/internal/billing"
 	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
@@ -42,6 +43,7 @@ type Server struct {
 	Config        config.Config
 	Accounts      *account.Store
 	Admin         *admin.Store
+	Billing       *billing.Store
 	Catalog       *catalog.Store
 	Bot           *bot.Store
 	Registrations *registrations.Store
@@ -76,6 +78,14 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/tenants/{id}/grant", s.handleAdminGrant)
 			r.Put("/tenants/{id}/owner-phone", s.handleAdminOwnerPhone)
 			r.Get("/devices", s.handleAdminDevices)
+			r.Get("/plans", s.handleAdminPlans)
+			r.Post("/plans", s.handleAdminSavePlan)
+			r.Put("/plans/{id}", s.handleAdminSavePlan)
+			r.Put("/accounts", s.handleAdminSetAccounts)
+			r.Get("/payments", s.handleAdminPayments)
+			r.Post("/payments/{id}/approve", s.handleAdminApprovePayment)
+			r.Post("/payments/{id}/reject", s.handleAdminRejectPayment)
+			r.With(cacheable).Get("/files/{id}", s.handleAdminReceipt)
 		})
 
 		// Everything below acts on the signed-in user's own center.
@@ -104,6 +114,9 @@ func (s *Server) Handler() http.Handler {
 			r.Put("/bot", s.handleUpdateBotSettings)
 			r.Get("/bot/fields", s.handleBotFields)
 			r.Put("/bot/fields", s.handleSetBotFields)
+
+			r.Get("/subscription", s.handleSubscription)
+			r.Post("/subscription/payments", s.handleSubmitPayment)
 
 			r.Get("/payment", s.handlePaymentSettings)
 			r.Put("/payment/rate", s.handleSetRate)
@@ -219,7 +232,12 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 
 // readJSON decodes a small JSON body into v, rejecting unknown fields.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	return readJSONLimit(w, r, v, 1<<20)
+}
+
+// readJSONLimit is readJSON for a body of up to limit bytes.
+func readJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_json", err.Error())

@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"os"
 	"strconv"
 
 	"github.com/TajAlasfiyaa/markaz/internal/registrations"
@@ -79,21 +78,5 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, r, err) {
 		return
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Disposition", "inline")
-	// Students' documents: private, and not kept by shared caches.
-	w.Header().Set("Cache-Control", "private, max-age=3600")
-	http.ServeContent(w, r, "", info.ModTime(), f)
+	s.serveFile(w, r, path, contentType)
 }

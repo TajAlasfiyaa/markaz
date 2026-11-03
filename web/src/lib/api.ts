@@ -162,3 +162,39 @@ export type AdminTenantDetail = AdminTenant & {
   device_list: AdminDevice[]
   audit: { action: string; actor: string; details: Record<string, unknown>; created_at: string }[]
 }
+
+export type Plan = { id: number; module: string; name: string; price_sdg: string; period_days: number; active?: boolean }
+
+export type PlatformAccount = { id?: number; label: string; account_name: string; account_number: string }
+
+export type SubscriptionPayment = {
+  id: number
+  plan_name: string
+  months: number
+  amount_sdg: string
+  status: 'pending' | 'approved' | 'rejected'
+  reject_reason: string
+  created_at: string
+}
+
+export type SubscriptionOverview = {
+  modules: { module: string; until: string | null }[]
+  plans: Plan[]
+  accounts: PlatformAccount[]
+  payments: SubscriptionPayment[]
+}
+
+export type AdminPayment = {
+  id: number
+  tenant_id: number
+  tenant_name: string
+  plan_name: string
+  module: string
+  months: number
+  amount_sdg: string
+  receipt_file_id: number
+  status: SubscriptionPayment['status']
+  reject_reason: string
+  created_at: string
+  reviewed_at: string | null
+}

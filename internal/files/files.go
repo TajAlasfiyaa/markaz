@@ -22,6 +22,8 @@ const (
 	KindIDDocument = "id_document"
 	KindReceipt    = "receipt"
 	KindMedia      = "media"
+	// KindSubscription is a center's receipt for paying the platform.
+	KindSubscription = "subscription_receipt"
 )
 
 var extensions = map[string]string{
@@ -53,8 +55,8 @@ type Saved struct {
 	Duplicate bool
 }
 
-// Save stores data for a registration. The file is written before the row,
-// so a row always points at bytes that exist.
+// Save stores data, for a registration when registrationID is not 0. The
+// file is written before the row, so a row always points at bytes that exist.
 func (s *Store) Save(ctx context.Context, tenantID, registrationID int64, kind, contentType string, data []byte) (Saved, error) {
 	ext, ok := extensions[contentType]
 	if !ok {
@@ -82,7 +84,7 @@ func (s *Store) Save(ctx context.Context, tenantID, registrationID int64, kind, 
 	}
 	err = s.pool.QueryRow(ctx,
 		`INSERT INTO files (tenant_id, registration_id, kind, storage_key, content_type, size_bytes, sha256)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		 VALUES ($1, nullif($2, 0), $3, $4, $5, $6, $7) RETURNING id`,
 		tenantID, registrationID, kind, key, contentType, len(data), sum[:]).Scan(&out.ID)
 	if err != nil {
 		_ = os.Remove(path)
@@ -99,6 +101,21 @@ func (s *Store) Path(ctx context.Context, tenantID, id int64) (string, string, e
 	var key, contentType string
 	err := s.pool.QueryRow(ctx,
 		`SELECT storage_key, content_type FROM files WHERE tenant_id = $1 AND id = $2`, tenantID, id).Scan(&key, &contentType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return filepath.Join(s.dir, filepath.FromSlash(key)), contentType, nil
+}
+
+// SubscriptionReceiptPath finds a subscription receipt for the platform
+// admin, who may open any tenant's but nothing else of theirs.
+func (s *Store) SubscriptionReceiptPath(ctx context.Context, id int64) (string, string, error) {
+	var key, contentType string
+	err := s.pool.QueryRow(ctx,
+		`SELECT storage_key, content_type FROM files WHERE id = $1 AND kind = 'subscription_receipt'`, id).Scan(&key, &contentType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrNotFound
 	}

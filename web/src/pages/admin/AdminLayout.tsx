@@ -4,7 +4,9 @@ import { useLogout, useMe } from '../../lib/auth.ts'
 
 const nav = [
   { label: 'المراكز', to: '/admin' },
+  { label: 'الإيصالات', to: '/admin/payments' },
   { label: 'الأرقام', to: '/admin/devices' },
+  { label: 'الباقات', to: '/admin/plans' },
 ]
 
 // AdminLayout frames the platform owner's pages. Center accounts never see it.
