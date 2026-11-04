@@ -3,3 +3,6 @@ bin
 web/node_modules
 web/dist
 .env
+# Students' ID documents and receipts: never part of a build.
+data
+.claude

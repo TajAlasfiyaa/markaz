@@ -28,14 +28,28 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadProdDisablesAutoMigrate(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
-		"DATABASE_URL": "postgres://localhost/markaz",
-		"MARKAZ_ENV":   "prod",
+		"DATABASE_URL":      "postgres://localhost/markaz",
+		"MARKAZ_ENV":        "prod",
+		"MARKAZ_PUBLIC_URL": "https://app.example.com/",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.AutoMigrate {
 		t.Error("prod should not auto-migrate unless asked")
+	}
+	if cfg.PublicURL != "https://app.example.com" {
+		t.Errorf("PublicURL = %q", cfg.PublicURL)
+	}
+}
+
+func TestLoadProdNeedsHTTPS(t *testing.T) {
+	_, err := Load(env(map[string]string{
+		"DATABASE_URL": "postgres://localhost/markaz",
+		"MARKAZ_ENV":   "prod",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "MARKAZ_PUBLIC_URL") {
+		t.Fatalf("prod without an https public URL: %v", err)
 	}
 }
 

@@ -78,6 +78,11 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.DatabaseURL == "" {
 		p.fail("DATABASE_URL is required")
 	}
+	// Session cookies are Secure in prod, so the dashboard must be on HTTPS,
+	// and alert links point there.
+	if cfg.Env == "prod" && !strings.HasPrefix(cfg.PublicURL, "https://") {
+		p.fail("MARKAZ_PUBLIC_URL must be an https:// address in prod, got %q", cfg.PublicURL)
+	}
 	if cfg.WA.MinGap > cfg.WA.MaxGap {
 		p.fail("MARKAZ_WA_MIN_GAP must not exceed MARKAZ_WA_MAX_GAP")
 	}

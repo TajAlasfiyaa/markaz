@@ -1,0 +1,14 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself.
+{$MARKAZ_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy markaz:8080 {
+		# The QR pairing page streams events; send them as they come.
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

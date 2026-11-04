@@ -1,0 +1,63 @@
+# Production stack: the app, its database, and Caddy for HTTPS.
+# Run from this directory: docker compose -f compose.prod.yml up -d --build
+# Settings come from .env next to this file (see env.prod.example).
+# Not "markaz": that is the dev compose project, whose volume holds the dev
+# database. A different name keeps the two stacks from ever sharing volumes.
+name: markaz-prod
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: markaz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: markaz
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U markaz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  markaz:
+    build: ..
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://markaz:${POSTGRES_PASSWORD}@postgres:5432/markaz?sslmode=disable
+      MARKAZ_PUBLIC_URL: https://${MARKAZ_DOMAIN:?set MARKAZ_DOMAIN in .env}
+      # One instance, so it can migrate on start.
+      MARKAZ_AUTO_MIGRATE: "true"
+      # A fixed id lets a restarted process take back its WhatsApp leases at
+      # once, instead of waiting for the old ones to expire.
+      MARKAZ_INSTANCE_ID: markaz-1
+    volumes:
+      - files:/data
+    # Time to close WhatsApp connections and finish running jobs.
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - markaz
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      MARKAZ_DOMAIN: ${MARKAZ_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  files:
+  caddy_data:
+  caddy_config:
