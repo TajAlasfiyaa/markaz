@@ -126,6 +126,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 
 	accounts := account.NewStore(pool)
+	if cfg.BootstrapAdminEmail != "" {
+		u, err := accounts.CreateAdmin(ctx, cfg.BootstrapAdminEmail, cfg.BootstrapAdminPassword)
+		switch {
+		case err == nil:
+			log.Info("bootstrap admin created", "email", u.Email, "id", u.ID)
+		case errors.Is(err, account.ErrEmailTaken):
+			log.Info("bootstrap admin already exists", "email", cfg.BootstrapAdminEmail)
+		default:
+			return fmt.Errorf("bootstrap admin: %w", err)
+		}
+	}
 	devices := wa.NewDeviceStore(pool)
 	cat := catalog.NewStore(pool)
 	botStore := bot.NewStore(pool)

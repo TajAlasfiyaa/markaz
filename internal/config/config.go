@@ -28,7 +28,11 @@ type Config struct {
 	SessionTTL  time.Duration
 	// InstanceID names this process when it holds a WhatsApp lease.
 	InstanceID string
-	WA         WA
+	// BootstrapAdminEmail and BootstrapAdminPassword optionally create the
+	// first platform admin on startup (idempotent if the email already exists).
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
+	WA                     WA
 }
 
 // WA holds the WhatsApp sending rules. The defaults are cautious; the real
@@ -52,15 +56,25 @@ func (c Config) IsDev() bool { return c.Env == "dev" }
 func Load(getenv func(string) string) (Config, error) {
 	p := parser{getenv: getenv}
 	host, _ := os.Hostname()
+	defaultAddr := ":8080"
+	if port := getenv("PORT"); port != "" {
+		defaultAddr = ":" + port
+	}
+	defaultPublicURL := "http://localhost:8080"
+	if domain := getenv("RAILWAY_PUBLIC_DOMAIN"); domain != "" {
+		defaultPublicURL = "https://" + domain
+	}
 	cfg := Config{
-		Env:         p.str("MARKAZ_ENV", "dev"),
-		HTTPAddr:    p.str("MARKAZ_HTTP_ADDR", ":8080"),
-		DatabaseURL: p.str("DATABASE_URL", ""),
-		WebDir:      p.str("MARKAZ_WEB_DIR", "web/dist"),
-		FilesDir:    p.str("MARKAZ_FILES_DIR", "data/files"),
-		PublicURL:   strings.TrimRight(p.str("MARKAZ_PUBLIC_URL", "http://localhost:8080"), "/"),
-		SessionTTL:  p.duration("MARKAZ_SESSION_TTL", 30*24*time.Hour),
-		InstanceID:  p.str("MARKAZ_INSTANCE_ID", fmt.Sprintf("%s-%d", host, os.Getpid())),
+		Env:                    p.str("MARKAZ_ENV", "dev"),
+		HTTPAddr:               p.str("MARKAZ_HTTP_ADDR", defaultAddr),
+		DatabaseURL:            p.str("DATABASE_URL", ""),
+		WebDir:                 p.str("MARKAZ_WEB_DIR", "web/dist"),
+		FilesDir:               p.str("MARKAZ_FILES_DIR", "data/files"),
+		PublicURL:              strings.TrimRight(p.str("MARKAZ_PUBLIC_URL", defaultPublicURL), "/"),
+		SessionTTL:             p.duration("MARKAZ_SESSION_TTL", 30*24*time.Hour),
+		InstanceID:             p.str("MARKAZ_INSTANCE_ID", fmt.Sprintf("%s-%d", host, os.Getpid())),
+		BootstrapAdminEmail:    p.str("MARKAZ_BOOTSTRAP_ADMIN_EMAIL", ""),
+		BootstrapAdminPassword: p.str("MARKAZ_BOOTSTRAP_ADMIN_PASSWORD", ""),
 		WA: WA{
 			PairCooldown:  p.duration("MARKAZ_WA_PAIR_COOLDOWN", 24*time.Hour),
 			OfflineWindow: p.duration("MARKAZ_WA_OFFLINE_WINDOW", 30*time.Minute),
@@ -88,6 +102,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.WA.MaxPerMinute < 1 {
 		p.fail("MARKAZ_WA_MAX_PER_MINUTE must be at least 1")
+	}
+	if cfg.BootstrapAdminEmail != "" && cfg.BootstrapAdminPassword == "" {
+		p.fail("MARKAZ_BOOTSTRAP_ADMIN_PASSWORD is required when MARKAZ_BOOTSTRAP_ADMIN_EMAIL is set")
 	}
 	return cfg, errors.Join(p.errs...)
 }

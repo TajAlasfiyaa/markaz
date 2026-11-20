@@ -23,7 +23,6 @@ COPY --from=server /markaz /markaz
 COPY --from=web /web/dist /web
 COPY --from=server --chown=65532:65532 /out/data /data
 ENV MARKAZ_ENV=prod \
-    MARKAZ_HTTP_ADDR=:8080 \
     MARKAZ_WEB_DIR=/web \
     MARKAZ_FILES_DIR=/data/files
 VOLUME /data

@@ -92,3 +92,25 @@ Practice a restore on a spare machine before you need it.
 
 `docker compose -f compose.prod.yml logs -f markaz` shows JSON logs. A
 number that disconnects shows on the admin **الأرقام** page, problems first.
+
+## Railway (trial / quick deploy)
+
+`railway.toml` configures the Dockerfile build and `/readyz` healthcheck.
+
+1. Create a Railway project with a **PostgreSQL** service and a service from
+   this GitHub repo. Keep replicas at **1**.
+2. Generate a public domain for the `markaz` service (or attach your custom
+   domain).
+3. Attach a **Volume** mounted at `/data` so uploaded receipts and ID
+   documents persist across deploys.
+4. Set these variables on the `markaz` service:
+   - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
+   - `MARKAZ_AUTO_MIGRATE=true`
+   - `MARKAZ_INSTANCE_ID=markaz-1`
+   - `RAILWAY_RUN_UID=0` (required so the container can write to the `/data` volume)
+   - `MARKAZ_PUBLIC_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}` (optional if using the generated Railway domain; required if using a custom domain)
+   - For the first deploy only: `MARKAZ_BOOTSTRAP_ADMIN_EMAIL` and `MARKAZ_BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters). Remove them after signing in.
+
+Note: Railway's default outbound IP is not a dedicated static IP, and every
+redeploy reconnects all WhatsApp numbers. Fine for a trial; move to a single
+VPS with a fixed IP once real centers depend on it.

@@ -69,3 +69,44 @@ func TestLoadReportsEveryError(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadRailwayEnv(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"DATABASE_URL":          "postgres://localhost/markaz",
+		"MARKAZ_ENV":            "prod",
+		"PORT":                  "3000",
+		"RAILWAY_PUBLIC_DOMAIN": "markaz.up.railway.app",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPAddr != ":3000" {
+		t.Errorf("HTTPAddr = %q, want :3000", cfg.HTTPAddr)
+	}
+	if cfg.PublicURL != "https://markaz.up.railway.app" {
+		t.Errorf("PublicURL = %q", cfg.PublicURL)
+	}
+
+	// Explicit MARKAZ_HTTP_ADDR and MARKAZ_PUBLIC_URL win over Railway defaults.
+	cfg, err = Load(env(map[string]string{
+		"DATABASE_URL":          "postgres://localhost/markaz",
+		"MARKAZ_ENV":            "prod",
+		"PORT":                  "3000",
+		"MARKAZ_HTTP_ADDR":      "127.0.0.1:9090",
+		"RAILWAY_PUBLIC_DOMAIN": "markaz.up.railway.app",
+		"MARKAZ_PUBLIC_URL":     "https://app.markaz.sd",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPAddr != "127.0.0.1:9090" || cfg.PublicURL != "https://app.markaz.sd" {
+		t.Errorf("overrides ignored: addr=%q url=%q", cfg.HTTPAddr, cfg.PublicURL)
+	}
+
+	if _, err := Load(env(map[string]string{
+		"DATABASE_URL":                 "postgres://localhost/markaz",
+		"MARKAZ_BOOTSTRAP_ADMIN_EMAIL": "admin@example.com",
+	})); err == nil || !strings.Contains(err.Error(), "MARKAZ_BOOTSTRAP_ADMIN_PASSWORD") {
+		t.Fatalf("bootstrap email without password: %v", err)
+	}
+}
