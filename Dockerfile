@@ -25,7 +25,6 @@ COPY --from=server --chown=65532:65532 /out/data /data
 ENV MARKAZ_ENV=prod \
     MARKAZ_WEB_DIR=/web \
     MARKAZ_FILES_DIR=/data/files
-VOLUME /data
 EXPOSE 8080
 ENTRYPOINT ["/markaz"]
 CMD ["serve"]
