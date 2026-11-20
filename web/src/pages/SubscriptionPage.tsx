@@ -44,7 +44,7 @@ export function SubscriptionPage() {
                   ) : m.until ? (
                     <p className="mt-1 font-semibold text-red-700">انتهى {dayFmt.format(new Date(m.until))}</p>
                   ) : (
-                    <p className="mt-1 font-semibold text-stone-400">{m.module === 'auto_reply' ? 'ما مفعّل' : 'قريباً'}</p>
+                    <p className="mt-1 font-semibold text-stone-400">{m.module === 'bulk_broadcast' ? 'قريباً' : 'ما مفعّل'}</p>
                   )}
                 </Card>
               )

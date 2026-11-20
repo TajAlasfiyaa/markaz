@@ -198,3 +198,26 @@ export type AdminPayment = {
   created_at: string
   reviewed_at: string | null
 }
+
+export type WAGroup = { jid: string; name: string; is_admin: boolean; is_announce: boolean; checked_at: string }
+
+export type ScheduledMessage = {
+  id: number
+  offset_days: number
+  time_of_day: string
+  send_at: string
+  body: string
+  group_action: 'none' | 'open' | 'close'
+  status: 'pending' | 'sent' | 'failed' | 'missed'
+  sent_at: string | null
+  error: string
+}
+
+export type CourseSchedule = {
+  course_id: number
+  title: string
+  starts_on: string
+  device_id: number
+  group_jid: string
+  messages: ScheduledMessage[]
+}

@@ -25,6 +25,7 @@ import (
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/files"
 	"github.com/TajAlasfiyaa/markaz/internal/registrations"
+	"github.com/TajAlasfiyaa/markaz/internal/schedule"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
 
@@ -44,6 +45,8 @@ type Server struct {
 	Accounts      *account.Store
 	Admin         *admin.Store
 	Billing       *billing.Store
+	Schedule      *schedule.Store
+	Groups        GroupLister
 	Catalog       *catalog.Store
 	Bot           *bot.Store
 	Registrations *registrations.Store
@@ -94,12 +97,22 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/devices", s.handleListDevices)
 			r.Post("/devices", s.handleCreateDevice)
 			r.Get("/devices/{id}/pair", s.handlePairDevice)
+			r.Get("/devices/{id}/groups", s.handleDeviceGroups)
+			r.Post("/devices/{id}/groups/refresh", s.handleRefreshGroups)
 
 			r.Get("/courses", s.handleListCourses)
 			r.Post("/courses", s.handleCreateCourse)
 			r.Get("/courses/{id}", s.handleGetCourse)
 			r.Put("/courses/{id}", s.handleUpdateCourse)
 			r.Delete("/courses/{id}", s.handleDeleteCourse)
+			r.Get("/courses/{id}/schedule", s.handleCourseSchedule)
+			r.Put("/courses/{id}/schedule/target", s.handleScheduleTarget)
+			r.Post("/courses/{id}/schedule/messages", s.handleAddScheduled)
+			r.Post("/courses/{id}/schedule/default", s.handleDefaultSeries)
+			r.Put("/schedule/messages/{id}", s.handleUpdateScheduled)
+			r.Delete("/schedule/messages/{id}", s.handleDeleteScheduled)
+			r.Post("/schedule/messages/{id}/resend", s.handleResendScheduled)
+			r.Get("/schedule/upcoming", s.handleScheduleUpcoming)
 
 			r.Get("/registrations", s.handleListRegistrations)
 			r.Get("/registrations/{id}", s.handleGetRegistration)

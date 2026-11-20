@@ -15,6 +15,7 @@ import { LoginPage, SignupPage } from './pages/AuthPages.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { PaymentPage } from './pages/PaymentPage.tsx'
 import { RegistrationsPage } from './pages/RegistrationsPage.tsx'
+import { SchedulePage } from './pages/SchedulePage.tsx'
 import { SubscriptionPage } from './pages/SubscriptionPage.tsx'
 
 export const router = createBrowserRouter([
@@ -27,6 +28,7 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'devices', element: <DevicesPage /> },
       { path: 'courses', element: <CoursesPage /> },
+      { path: 'courses/:id/schedule', element: <SchedulePage /> },
       { path: 'payment', element: <PaymentPage /> },
       { path: 'registrations', element: <RegistrationsPage /> },
       { path: 'bot', element: <BotPage /> },

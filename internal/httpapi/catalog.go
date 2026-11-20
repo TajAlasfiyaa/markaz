@@ -14,6 +14,7 @@ import (
 	"github.com/TajAlasfiyaa/markaz/internal/files"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/validation"
 	"github.com/TajAlasfiyaa/markaz/internal/registrations"
+	"github.com/TajAlasfiyaa/markaz/internal/schedule"
 )
 
 func (s *Server) handleListCourses(w http.ResponseWriter, r *http.Request) {
@@ -58,8 +59,14 @@ func (s *Server) handleUpdateCourse(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c, err := s.Catalog.UpdateCourse(r.Context(), userFrom(r.Context()).TenantID, id, in)
+	tenantID := userFrom(r.Context()).TenantID
+	c, err := s.Catalog.UpdateCourse(r.Context(), tenantID, id, in)
 	if s.storeError(w, r, err) {
+		return
+	}
+	// Moving the start date moves the course's scheduled messages with it.
+	if err := s.Schedule.Reschedule(r.Context(), tenantID, id); err != nil {
+		s.internalError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
@@ -179,10 +186,12 @@ func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) b
 	case errors.As(err, &verr):
 		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: "invalid", Message: "check the highlighted fields", Fields: verr.Fields})
 	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, registrations.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, bot.ErrNotFound), errors.Is(err, admin.ErrNotFound),
-		errors.Is(err, admin.ErrPlanNotFound), errors.Is(err, admin.ErrPaymentNotFound):
+		errors.Is(err, admin.ErrPlanNotFound), errors.Is(err, admin.ErrPaymentNotFound), errors.Is(err, schedule.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, registrations.ErrNotPending), errors.Is(err, admin.ErrNotPending):
 		writeError(w, http.StatusConflict, "not_pending", "already decided")
+	case errors.Is(err, schedule.ErrNoTarget):
+		writeError(w, http.StatusConflict, "no_target", "pick the course group and start date first")
 	case errors.Is(err, billing.ErrPending):
 		writeError(w, http.StatusConflict, "pending_exists", "a payment is already waiting for review")
 	case errors.Is(err, catalog.ErrInUse):

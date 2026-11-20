@@ -182,9 +182,7 @@ function GrantCard({ t, onSaved }: { t: AdminTenantDetail; onSaved: (d: AdminTen
         <div className="min-w-48 flex-1">
           <Select label="الميزة" name="module" value={module} onChange={(e) => setModule(e.target.value)}>
             <option value="auto_reply">{modules.auto_reply}</option>
-            <option value="group_schedule" disabled>
-              {modules.group_schedule} (قريباً)
-            </option>
+            <option value="group_schedule">{modules.group_schedule}</option>
             <option value="bulk_broadcast" disabled>
               {modules.bulk_broadcast} (قريباً)
             </option>

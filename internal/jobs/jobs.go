@@ -16,6 +16,7 @@ import (
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
 	"github.com/TajAlasfiyaa/markaz/internal/registrations"
+	"github.com/TajAlasfiyaa/markaz/internal/schedule"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
 
@@ -46,6 +47,8 @@ type Deps struct {
 	Devices       *wa.DeviceStore
 	Registrations *registrations.Store
 	Sender        Sender
+	Groups        GroupSender
+	Schedule      *schedule.Store
 	Log           *slog.Logger
 }
 
@@ -55,6 +58,8 @@ func NewClient(pool *pgxpool.Pool, deps Deps) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &CleanupWorker{deps: deps})
 	river.AddWorker(workers, &NotifyWorker{deps: deps})
 	river.AddWorker(workers, &AlertWorker{deps: deps})
+	river.AddWorker(workers, &ScheduleTickWorker{deps: deps})
+	river.AddWorker(workers, &SendScheduledWorker{deps: deps})
 
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		// River logs every poll at debug level; keep its output to info and up.
@@ -64,6 +69,9 @@ func NewClient(pool *pgxpool.Pool, deps Deps) (*river.Client[pgx.Tx], error) {
 		PeriodicJobs: []*river.PeriodicJob{
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return CleanupArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
+				func() (river.JobArgs, *river.InsertOpts) { return ScheduleTickArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: true}),
 		},
 	})

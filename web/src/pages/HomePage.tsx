@@ -16,6 +16,10 @@ export function HomePage() {
     queryKey: ['registrations', 'status=pending_review&course=&q='],
     queryFn: () => api<{ counts: { pending_review: number } }>('/registrations?status=pending_review&course=&q='),
   })
+  const upcoming = useQuery({
+    queryKey: ['schedule', 'upcoming'],
+    queryFn: () => api<{ upcoming: number }>('/schedule/upcoming'),
+  })
 
   return (
     <>
@@ -49,8 +53,10 @@ export function HomePage() {
         </Card>
         <Card>
           <p className="text-sm text-stone-500">الرسائل المجدولة الجاية</p>
-          <p className="mt-1 text-3xl font-semibold text-stone-300">—</p>
-          <p className="mt-3 text-sm text-stone-400">قريباً</p>
+          <p className="mt-1 text-3xl font-semibold">{upcoming.data ? upcoming.data.upcoming : '…'}</p>
+          <Link to="/courses" className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline">
+            إدارة الدورات
+          </Link>
         </Card>
       </div>
       <DailyRate compact />

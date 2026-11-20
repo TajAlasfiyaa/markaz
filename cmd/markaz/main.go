@@ -34,6 +34,7 @@ import (
 	"github.com/TajAlasfiyaa/markaz/internal/jobs"
 	"github.com/TajAlasfiyaa/markaz/internal/platform/db"
 	"github.com/TajAlasfiyaa/markaz/internal/registrations"
+	"github.com/TajAlasfiyaa/markaz/internal/schedule"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
 
@@ -130,6 +131,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	botStore := bot.NewStore(pool)
 	regs := registrations.NewStore(pool, botStore)
 	fileStore := files.NewStore(pool, cfg.FilesDir)
+	scheduleStore := schedule.NewStore(pool)
 
 	waDSN, err := db.WithSearchPath(cfg.DatabaseURL, db.WhatsmeowSchema)
 	if err != nil {
@@ -144,7 +146,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	registrationBot := bot.New(botStore, cat, fileStore, cfg.PublicURL, log)
 	manager := wa.NewManager(cfg.WA, cfg.InstanceID, devices, container, registrationBot, log)
 	jobClient, err := jobs.NewClient(pool, jobs.Deps{
-		Pool: pool, Accounts: accounts, Devices: devices, Registrations: regs, Sender: manager, Log: log,
+		Pool: pool, Accounts: accounts, Devices: devices, Registrations: regs, Sender: manager,
+		Groups: manager, Schedule: scheduleStore, Log: log,
 	})
 	if err != nil {
 		return fmt.Errorf("jobs: %w", err)
@@ -168,7 +171,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		_ = jobClient.Stop(stopCtx)
 	}()
 
-	api := &httpapi.Server{Config: cfg, Accounts: accounts, Admin: admin.NewStore(pool), Billing: billing.NewStore(pool, fileStore), Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
+	api := &httpapi.Server{Config: cfg, Accounts: accounts, Admin: admin.NewStore(pool), Billing: billing.NewStore(pool, fileStore), Schedule: scheduleStore, Groups: manager, Catalog: cat, Bot: botStore, Registrations: regs, Files: fileStore, Devices: devices, Pairer: manager, DB: pool, Log: log}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),

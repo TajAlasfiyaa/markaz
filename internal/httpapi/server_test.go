@@ -18,6 +18,7 @@ import (
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
+	"github.com/TajAlasfiyaa/markaz/internal/schedule"
 	"github.com/TajAlasfiyaa/markaz/internal/testdb"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
 )
@@ -58,6 +59,7 @@ func TestAuthAndDevices(t *testing.T) {
 		Accounts: account.NewStore(pool),
 		Admin:    admin.NewStore(pool),
 		Catalog:  catalog.NewStore(pool),
+		Schedule: schedule.NewStore(pool),
 		Devices:  wa.NewDeviceStore(pool),
 		Pairer:   noPairer{},
 		DB:       pool,
@@ -121,6 +123,9 @@ func TestAuthAndDevices(t *testing.T) {
 	}
 	if code, _ := c.do("GET", "/api/courses/"+courseID, ""); code != http.StatusNotFound {
 		t.Fatalf("deleted course: %d", code)
+	}
+	if code, body := c.do("GET", "/api/schedule/upcoming", ""); code != http.StatusOK || body["upcoming"] != float64(0) {
+		t.Fatalf("upcoming schedule: %d %v", code, body)
 	}
 
 	code, body = c.do("POST", "/api/payment/accounts", `{"label":"بنكك","account_name":"مركز النور","account_number":"123"}`)

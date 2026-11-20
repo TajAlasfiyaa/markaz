@@ -83,9 +83,17 @@ export function CoursesPage() {
               <dt className="text-stone-500">المسجلون</dt>
               <dd>{c.registrations}</dd>
             </dl>
-            <Button variant="secondary" className="mt-auto self-start" onClick={() => setEditing(c)}>
-              تعديل
-            </Button>
+            <div className="mt-auto flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setEditing(c)}>
+                تعديل
+              </Button>
+              <Link
+                to={`/courses/${c.id}/schedule`}
+                className="inline-flex items-center rounded-lg px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+              >
+                الرسائل المجدولة
+              </Link>
+            </div>
           </Card>
         ))}
       </div>

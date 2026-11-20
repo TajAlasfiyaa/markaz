@@ -83,8 +83,8 @@ function PlanForm({ plan, onDone }: { plan: Plan | null; onDone: () => void }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <Select label="الميزة" name="module" value={form.module} onChange={(e) => setForm({ ...form, module: e.target.value })}>
           {Object.entries(modules).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
+            <option key={k} value={k} disabled={k === 'bulk_broadcast' && form.module !== 'bulk_broadcast'}>
+              {k === 'bulk_broadcast' ? `${v} (قريباً)` : v}
             </option>
           ))}
         </Select>
