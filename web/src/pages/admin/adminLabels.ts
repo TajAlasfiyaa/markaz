@@ -26,6 +26,8 @@ export const auditActions: Record<string, string> = {
   'tenant.suspended': 'إيقاف الحساب',
   'entitlement.grant': 'تفعيل اشتراك',
   'tenant.owner_phone': 'تعديل رقم صاحب المركز',
+  'payment.approve': 'قبول إيصال اشتراك',
+  'payment.reject': 'رفض إيصال اشتراك',
 }
 
 export const dayFmt = new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeZone: 'Africa/Khartoum' })

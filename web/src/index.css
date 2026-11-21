@@ -16,6 +16,7 @@
 
 html {
   @apply bg-stone-50 text-stone-900 antialiased;
+  scroll-padding-top: 5rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {

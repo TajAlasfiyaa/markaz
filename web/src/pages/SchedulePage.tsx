@@ -146,7 +146,7 @@ function TargetCard({ s }: { s: CourseSchedule }) {
           >
             {linked.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.role === 'registration' ? 'رقم التسجيل' : 'رقم النشر'} (+{d.jid.split(/[@:]/)[0]})
+                {d.role === 'registration' ? 'رقم التسجيل' : 'رقم النشر'} ({`\u2066+${d.jid.split(/[@:]/)[0]}\u2069`})
               </option>
             ))}
           </Select>
