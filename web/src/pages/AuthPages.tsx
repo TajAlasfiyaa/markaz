@@ -17,7 +17,9 @@ function AuthShell({ title, children, footer }: { title: string; children: React
     <main className="flex min-h-dvh items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-1 text-center">
-          <p className="text-sm font-semibold text-brand-600">مركز</p>
+          <Link to="/" className="text-sm font-semibold text-brand-600 hover:text-brand-700">
+            مركز
+          </Link>
           <h1 className="text-2xl font-semibold">{title}</h1>
         </div>
         <div className="rounded-xl border border-stone-200 bg-white p-6 shadow-xs">{children}</div>

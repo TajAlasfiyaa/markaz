@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Navigate, NavLink, Outlet, useNavigate } from 'react-router'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Alert } from '../components/ui.tsx'
 import { useLogout, useMe } from '../lib/auth.ts'
+import { LandingPage } from './LandingPage.tsx'
 
 // The dashboard sections from the plan. Ones without a path are not built yet.
 const nav: { label: string; to?: string }[] = [
@@ -19,11 +20,13 @@ export function AppLayout() {
   const me = useMe()
   const logout = useLogout()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
 
   if (me.isPending) {
     return <div className="flex min-h-dvh items-center justify-center text-stone-500">جاري التحميل…</div>
   }
+  if (!me.data && pathname === '/') return <LandingPage />
   if (me.isError) {
     return (
       <div className="mx-auto max-w-md p-8">
