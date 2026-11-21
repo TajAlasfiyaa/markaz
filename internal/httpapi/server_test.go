@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,9 +16,13 @@ import (
 
 	"github.com/TajAlasfiyaa/markaz/internal/account"
 	"github.com/TajAlasfiyaa/markaz/internal/admin"
+	"github.com/TajAlasfiyaa/markaz/internal/billing"
+	"github.com/TajAlasfiyaa/markaz/internal/bot"
 	"github.com/TajAlasfiyaa/markaz/internal/catalog"
 	"github.com/TajAlasfiyaa/markaz/internal/config"
+	"github.com/TajAlasfiyaa/markaz/internal/files"
 	"github.com/TajAlasfiyaa/markaz/internal/httpapi"
+	"github.com/TajAlasfiyaa/markaz/internal/registrations"
 	"github.com/TajAlasfiyaa/markaz/internal/schedule"
 	"github.com/TajAlasfiyaa/markaz/internal/testdb"
 	"github.com/TajAlasfiyaa/markaz/internal/wa"
@@ -28,6 +33,10 @@ type noPairer struct{}
 func (noPairer) Pair(context.Context, int64, int64) (<-chan wa.PairUpdate, error) {
 	return nil, wa.ErrDeviceNotFound
 }
+
+type fakeGroups struct{ groups []wa.Group }
+
+func (f fakeGroups) Groups(context.Context, int64) ([]wa.Group, error) { return f.groups, nil }
 
 type client struct {
 	t    *testing.T
@@ -188,5 +197,179 @@ func TestWritesRequireJSON(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusUnsupportedMediaType {
 		t.Fatalf("form post: %d", res.StatusCode)
+	}
+}
+
+func newTestClient(t *testing.T, base string) *client {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	return &client{t: t, base: base, http: &http.Client{Jar: jar}}
+}
+
+func TestTenantIsolationAndFlows(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	fileStore := files.NewStore(pool, t.TempDir())
+	botStore := bot.NewStore(pool)
+	groupJID := "120363000000000001@g.us"
+	api := &httpapi.Server{
+		Config:        config.Config{Env: "dev", SessionTTL: time.Hour},
+		Accounts:      account.NewStore(pool),
+		Admin:         admin.NewStore(pool),
+		Billing:       billing.NewStore(pool, fileStore),
+		Schedule:      schedule.NewStore(pool),
+		Groups:        fakeGroups{groups: []wa.Group{{JID: groupJID, Name: "قروب بايثون", IsAdmin: true, CheckedAt: time.Now()}}},
+		Catalog:       catalog.NewStore(pool),
+		Bot:           botStore,
+		Registrations: registrations.NewStore(pool, botStore),
+		Files:         fileStore,
+		Devices:       wa.NewDeviceStore(pool),
+		Pairer:        noPairer{},
+		DB:            pool,
+		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	srv := httptest.NewServer(api.Handler())
+	defer srv.Close()
+
+	// Admin sets up a plan and payment account.
+	if _, err := api.Accounts.CreateAdmin(ctx, "root@example.com", "a-very-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	adm := newTestClient(t, srv.URL)
+	if code, _ := adm.do("POST", "/api/auth/login", `{"email":"root@example.com","password":"a-very-long-password"}`); code != http.StatusOK {
+		t.Fatalf("admin login: %d", code)
+	}
+	code, planBody := adm.do("POST", "/api/admin/plans", `{"module":"auto_reply","name":"الباقة الأساسية","price_sdg":"50000","period_days":30,"active":true}`)
+	if code != http.StatusOK {
+		t.Fatalf("create plan: %d %v", code, planBody)
+	}
+	planID := fmt.Sprint(planBody["id"])
+	if code, body := adm.do("PUT", "/api/admin/accounts", `{"accounts":[{"label":"بنكك","account_name":"مركز","account_number":"100200"}]}`); code != http.StatusOK {
+		t.Fatalf("set platform accounts: %d %v", code, body)
+	}
+
+	// Tenant A signs up and configures device, groups, course, schedule, bot, and subscription payment.
+	a := newTestClient(t, srv.URL)
+	if code, body := a.do("POST", "/api/auth/signup",
+		`{"center_name":"مركز أ","owner_phone":"0912345678","email":"a@example.com","password":"a-long-password"}`); code != http.StatusCreated {
+		t.Fatalf("signup A: %d %v", code, body)
+	}
+	var tenantAID int64
+	if err := pool.QueryRow(ctx, `SELECT tenant_id FROM users WHERE email = 'a@example.com'`).Scan(&tenantAID); err != nil {
+		t.Fatal(err)
+	}
+	code, devBody := a.do("POST", "/api/devices", `{"role":"registration"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create device A: %d %v", code, devBody)
+	}
+	devID := fmt.Sprint(devBody["id"])
+	if code, body := a.do("POST", "/api/devices/"+devID+"/groups/refresh", `{}`); code != http.StatusOK {
+		t.Fatalf("refresh groups: %d %v", code, body)
+	}
+	if code, body := a.do("PUT", "/api/payment/rate", `{"usd_rate":"2600"}`); code != http.StatusOK {
+		t.Fatalf("set usd rate A: %d %v", code, body)
+	}
+	code, courseBody := a.do("POST", "/api/courses", `{"title":"بايثون","price":"100","currency":"USD","starts_on":"2026-12-15","status":"open"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create course A: %d %v", code, courseBody)
+	}
+	courseID := fmt.Sprint(courseBody["id"])
+	if code, body := a.do("PUT", "/api/courses/"+courseID+"/schedule/target",
+		fmt.Sprintf(`{"device_id":%s,"group_jid":%q}`, devID, groupJID)); code != http.StatusOK {
+		t.Fatalf("set schedule target: %d %v", code, body)
+	}
+	code, schedBody := a.do("POST", "/api/courses/"+courseID+"/schedule/default", `{}`)
+	if msgs, _ := schedBody["messages"].([]any); code != http.StatusOK || len(msgs) != 4 {
+		t.Fatalf("default schedule: %d %v", code, schedBody)
+	}
+	code, schedBody = a.do("POST", "/api/courses/"+courseID+"/schedule/messages",
+		`{"offset_days":2,"time_of_day":"14:00","body":"رسالة إضافية","group_action":"none"}`)
+	if msgs, _ := schedBody["messages"].([]any); code != http.StatusOK || len(msgs) != 5 {
+		t.Fatalf("add scheduled message: %d %v", code, schedBody)
+	}
+	firstMsgID := fmt.Sprint(schedBody["messages"].([]any)[0].(map[string]any)["id"])
+	if code, body := a.do("GET", "/api/schedule/upcoming", ""); code != http.StatusOK || body["upcoming"] != float64(5) {
+		t.Fatalf("upcoming count: %d %v", code, body)
+	}
+
+	// Bot settings & custom fields.
+	if code, body := a.do("PUT", "/api/bot/fields", `{"fields":[{"key":"full_name","label":"الاسم","type":"text"},{"key":"id_doc","label":"الإثبات","type":"image"}]}`); code != http.StatusOK {
+		t.Fatalf("set bot fields: %d %v", code, body)
+	}
+	if code, body := a.do("GET", "/api/bot", ""); code != http.StatusOK || body["mode"] != "off" {
+		t.Fatalf("get bot settings: %d %v", code, body)
+	}
+
+	// Subscription receipt upload & duplicate pending lock.
+	receiptB64 := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfake-receipt"))
+	payPayload := fmt.Sprintf(`{"plan_id":%s,"months":2,"receipt":{"content_type":"image/png","data":%q}}`, planID, receiptB64)
+	code, payBody := a.do("POST", "/api/subscription/payments", payPayload)
+	if code != http.StatusCreated {
+		t.Fatalf("submit payment: %d %v", code, payBody)
+	}
+	payID := fmt.Sprint(payBody["id"])
+	if code, _ := a.do("POST", "/api/subscription/payments", payPayload); code != http.StatusConflict {
+		t.Fatalf("duplicate pending payment: %d", code)
+	}
+
+	// Fetch subscription receipt file ID and create a private student ID file for Tenant A.
+	var subFileID int64
+	if err := pool.QueryRow(ctx, `SELECT receipt_file_id FROM subscription_payments WHERE id = $1`, payID).Scan(&subFileID); err != nil {
+		t.Fatal(err)
+	}
+	studentFile, err := fileStore.Save(ctx, tenantAID, 0, files.KindIDDocument, "image/png", []byte("student-id-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Admin can read subscription receipt, cannot read student ID doc, and can approve payment.
+	if code, _ := adm.do("GET", fmt.Sprintf("/api/admin/files/%d", subFileID), ""); code != http.StatusOK {
+		t.Fatalf("admin read subscription receipt: %d", code)
+	}
+	if code, _ := adm.do("GET", fmt.Sprintf("/api/admin/files/%d", studentFile.ID), ""); code != http.StatusNotFound {
+		t.Fatalf("admin read student ID doc: got %d, want 404", code)
+	}
+	if code, _ := adm.do("POST", "/api/admin/payments/"+payID+"/approve", `{}`); code != http.StatusNoContent {
+		t.Fatalf("admin approve payment: %d", code)
+	}
+
+	// Tenant A reads its own student file.
+	if code, _ := a.do("GET", fmt.Sprintf("/api/files/%d", studentFile.ID), ""); code != http.StatusOK {
+		t.Fatalf("tenant A read own file: %d", code)
+	}
+
+	// Tenant B must be completely isolated from every Tenant A resource.
+	b := newTestClient(t, srv.URL)
+	if code, body := b.do("POST", "/api/auth/signup",
+		`{"center_name":"مركز ب","owner_phone":"0912345679","email":"b@example.com","password":"a-long-password"}`); code != http.StatusCreated {
+		t.Fatalf("signup B: %d %v", code, body)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", "/api/courses/" + courseID, "", http.StatusNotFound},
+		{"PUT", "/api/courses/" + courseID, `{"title":"hack","price":"1"}`, http.StatusNotFound},
+		{"DELETE", "/api/courses/" + courseID, `{}`, http.StatusNotFound},
+		{"GET", "/api/courses/" + courseID + "/schedule", "", http.StatusNotFound},
+		{"PUT", "/api/schedule/messages/" + firstMsgID, `{"offset_days":0,"time_of_day":"10:00","body":"hack"}`, http.StatusNotFound},
+		{"DELETE", "/api/schedule/messages/" + firstMsgID, `{}`, http.StatusNotFound},
+		{"POST", "/api/schedule/messages/" + firstMsgID + "/resend", `{}`, http.StatusNotFound},
+		{"GET", "/api/devices/" + devID + "/groups", "", http.StatusNotFound},
+		{"GET", fmt.Sprintf("/api/files/%d", studentFile.ID), "", http.StatusNotFound},
+		{"GET", fmt.Sprintf("/api/admin/files/%d", subFileID), "", http.StatusForbidden},
+	} {
+		if code, body := b.do(tc.method, tc.path, tc.body); code != tc.want {
+			t.Errorf("tenant B %s %s: got %d (%v), want %d", tc.method, tc.path, code, body, tc.want)
+		}
+	}
+
+	// Unauthenticated user cannot access protected files.
+	anon := newTestClient(t, srv.URL)
+	if code, _ := anon.do("GET", fmt.Sprintf("/api/files/%d", studentFile.ID), ""); code != http.StatusUnauthorized {
+		t.Fatalf("anon file access: %d", code)
+	}
+	if code, _ := anon.do("GET", fmt.Sprintf("/api/admin/files/%d", subFileID), ""); code != http.StatusUnauthorized {
+		t.Fatalf("anon admin file access: %d", code)
 	}
 }
